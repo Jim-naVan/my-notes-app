@@ -1,0 +1,296 @@
+const $ = id => document.getElementById(id);
+let folders = [], notes = [], editing = null, query = '', ready = null; // editing: the open note and its unsaved state
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
+const folderOf = id => folders.find(f => f.id === id) || null;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const k in props) k in n ? n[k] = props[k] : n.setAttribute(k, props[k]);
+  n.append(...kids.filter(k => k != null && k !== false && k !== '')); return n;
+}
+const button = (text, onclick, className = '') => el('button', { type: 'button', textContent: text, onclick, className });
+const icon = path => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${path}</svg>`; return t.content.firstChild; };
+const FOLDER = '<path d="M3 6.5a1.5 1.5 0 0 1 1.5-1.5H9l2 2.5h8.500a1.500 1.500 0 0 1 1.500 1.500V18a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18z"/>', PIN = '<path d="M9 3h6l-1 6 3 3v2H7v-2l3-3zM12 14v7"/>', BIN = '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>';
+function problem(t) { $('problem').textContent = t; $('problem').hidden = !t; }
+function when(ms) {
+  const d = new Date(ms), now = new Date();
+  return d.toDateString() === now.toDateString() ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+// Writes to storage first; memory is only changed once that worked.
+async function save(changes) {
+  try { await write(changes); } catch { problem('That could not be saved on this device. Your phone may be low on space.'); return false; }
+  const { folders: f = [], notes: n = [], dropFolders = [], dropNotes = [] } = changes, put = (list, items, drop) => {
+    const gone = new Set([...drop, ...items.map(x => x.id)]); return [...list.filter(x => !gone.has(x.id)), ...items];
+  };
+  folders = put(folders, f, dropFolders); notes = put(notes, n, dropNotes);
+  ready = null; problem(''); return true;
+}
+
+// Places in the app are kept in the address, so the phone's Back button works.
+const home = '#/', toFolder = id => id ? `#/f/${id}` : home;
+let previous = null;
+const go = hash => { if (location.hash === hash || (hash === home && !location.hash)) return draw(); location.hash = hash; };
+function goUp(hash) { if (previous === hash) history.back(); else { location.replace(hash); } }
+const place = () => { const [, kind, id] = location.hash.split('/'); return { kind: kind || 'f', id: id || null }; };
+
+function showDialog(...kids) { $('dialog').replaceChildren(...kids.filter(Boolean)); if (!$('dialog').open) $('dialog').showModal(); $('dialog').scrollTop = 0; }
+const closeRow = () => el('div', { className: 'row' }, button('Close', () => $('dialog').close()));
+function nameForm(title, value, done) {
+  const input = el('input', { value, maxLength: 80, placeholder: 'For example, Recipes', autocomplete: 'off' }), error = el('p', { className: 'error', role: 'alert' }), ok = el('button', { textContent: 'Save', className: 'primary' });
+  const form = el('form', { noValidate: true }, el('h2', { textContent: title }), el('label', {}, 'Name', input), error, el('div', { className: 'row' }, button('Cancel', () => $('dialog').close()), ok));
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (ok.disabled) return;
+    if (!input.value.trim()) { error.textContent = 'Enter a name.'; return; }
+    ok.disabled = true; const saved = await done(input.value.trim()); ok.disabled = false;
+    if (saved) { $('dialog').close(); draw(); } else error.textContent = 'That could not be saved.';
+  };
+  showDialog(form); input.focus();
+}
+function chooseFolder(title, current, skip, done) {
+  const pick = (id, name, depth) => { const b = button(name, async () => { if (id === current || await done(id)) $('dialog').close(); }, 'pick'); b.style.paddingLeft = `${8 + Math.min(depth, 8) * 20}px`; b.setAttribute('aria-current', id === current); return b; };
+  showDialog(el('h2', { textContent: title }), el('div', {}, pick(null, 'All notes (top level)', 0), ...tree(folders, skip).map(({ folder, depth }) => pick(folder.id, folder.name, depth + 1))), closeRow());
+}
+const newFolder = parent => nameForm(parent ? `New folder in ${folderOf(parent).name}` : 'New folder', '', name => save({ folders: [{ id: newId(), name, parent }] }));
+function folderOptions(f) {
+  showDialog(el('h2', { textContent: f.name }), el('div', { className: 'stack' },
+    button('Rename', () => nameForm('Rename folder', f.name, name => save({ folders: [{ ...f, name }] }))),
+    button('Move to another folder', () => chooseFolder(`Move ${f.name} to`, f.parent, f.id, async id => { const ok = await save({ folders: [{ ...f, parent: id }] }); draw(); return ok; })),
+    button('Delete folder', () => deleteFolder(f), 'danger')), closeRow());
+}
+async function deleteFolder(f) {
+  const ids = withDescendants(folders, f.id), inside = notes.filter(n => ids.includes(n.folder) && !n.deleted), subs = ids.length - 1;
+  const what = [subs && plural(subs, 'folder'), inside.length && plural(inside.length, 'note')].filter(Boolean).join(' and ');
+  if (!confirm(`Delete ${f.name}?${what ? ` It contains ${what}.` : ''}${inside.length ? ` The notes will stay in Recently deleted for ${TRASH_DAYS} days.` : ''}`)) return;
+  const now = Date.now();
+  // Older deleted notes from these folders stay restorable; they go back to the top level.
+  if (await save({ dropFolders: ids, notes: notes.filter(n => ids.includes(n.folder)).map(n => ({ ...n, folder: null, deleted: n.deleted || now })) })) { $('dialog').close(); goUp(toFolder(f.parent)); }
+}
+
+const folderRow = (f, sub) => el('button', { type: 'button', className: 'item', onclick: () => go(toFolder(f.id)) }, icon(FOLDER), el('span', {}, el('b', { textContent: f.name }), sub && el('small', { textContent: sub })), el('span', { className: 'count', textContent: countIn(folders, notes, f.id) }));
+function noteRow(n, sub, onclick = () => go(`#/n/${n.id}`)) {
+  const text = snippet(n), img = n.photos.length ? el('img', { alt: '' }) : null;
+  if (img) thumbURL(n.photos[0]).then(u => { if (u) img.src = u; });
+  return el('button', { type: 'button', className: 'item', onclick }, n.pinned && !n.deleted && icon(PIN), el('span', {}, el('b', { textContent: titleOf(n) }), text && el('small', { textContent: text }), el('small', { textContent: sub || when(n.updated) })), img);
+}
+const pathText = id => ['All notes', ...pathTo(folders, id).map(f => f.name)].join(' › ');
+
+function drawFolder(id) {
+  const f = folderOf(id), list = el('div', { className: 'card' });
+  const fill = () => {
+    let rows;
+    if (query.trim()) {
+      const r = search(folders, notes, query);
+      rows = [...r.folders.map(x => folderRow(x, pathText(x.parent))), ...r.notes.map(n => noteRow(n, `${pathText(n.folder)} · ${when(n.updated)}`))];
+      if (!rows.length) rows = [el('p', { className: 'empty', textContent: 'Nothing found.' })];
+    } else {
+      rows = [...subfolders(folders, id).map(x => folderRow(x)), ...notesIn(notes, id).map(n => noteRow(n))];
+      if (!rows.length) rows = [el('p', { className: 'empty', textContent: f ? 'This folder is empty.' : 'No notes yet. Tap New note to write one, or New folder to get organized.' })];
+    }
+    list.replaceChildren(...rows);
+  };
+  const find = el('input', { type: 'search', className: 'search', placeholder: 'Search all notes', ariaLabel: 'Search all notes', value: query, autocomplete: 'off', oninput: () => { query = find.value; fill(); } });
+  fill();
+  const up = f && el('nav', { className: 'crumbs', ariaLabel: 'Folder path' }, ...[null, ...pathTo(folders, id).slice(0, -1)].flatMap((x, i) => [i ? '›' : '', button(x ? x.name : '‹ All notes', () => goUp(toFolder(x && x.id)))]));
+  const gone = notes.filter(n => n.deleted);
+  $('view').replaceChildren(...[up, el('h1', { textContent: f ? f.name : 'My Notes' }), find,
+    el('div', { className: 'row' }, button('New note', () => newNote(id), 'primary'), button(f ? 'New sub-folder' : 'New folder', () => newFolder(id))), list,
+    f && el('div', { className: 'row' }, button('Rename, move or delete folder', () => folderOptions(f))),
+    !f && gone.length > 0 && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go('#/trash') }, icon(BIN), el('span', {}, el('b', { textContent: 'Recently deleted' })), el('span', { className: 'count', textContent: gone.length }))),
+    !f && el('section', { className: 'card pad' }, el('h2', { textContent: 'Backup' }), el('p', { className: 'muted', textContent: 'Your notes and pictures are stored only on this device. Deleting the app deletes them, so save a backup now and then. Restoring adds to what’s here.' }),
+      el('div', { className: 'row' }, el('button', { type: 'button', id: 'backup', textContent: 'Save backup', onclick: saveBackup }), button('Restore', () => $('file').click())))].filter(Boolean));
+}
+function drawTrash() {
+  const gone = notes.filter(n => n.deleted).sort((a, b) => b.deleted - a.deleted);
+  const drop = list => save({ dropNotes: list.map(n => n.id), dropPhotos: list.flatMap(n => n.photos) });
+  const open = n => showDialog(el('h2', { textContent: titleOf(n) }), el('p', { className: 'muted', textContent: n.text.slice(0, 400) }), el('div', { className: 'stack' },
+    button('Put it back', async () => { if (await save({ notes: [{ ...n, deleted: 0, folder: folderOf(n.folder) ? n.folder : null }] })) { $('dialog').close(); draw(); } }, 'primary'),
+    button('Delete forever', async () => { if (confirm('Delete this note forever?') && await drop([n])) { $('dialog').close(); draw(); } }, 'danger')), closeRow());
+  $('view').replaceChildren(el('nav', { className: 'crumbs' }, button('‹ All notes', () => goUp(home))), el('h1', { textContent: 'Recently deleted' }), el('p', { className: 'muted', textContent: `Notes are removed for good after ${TRASH_DAYS} days.` }),
+    el('div', { className: 'card' }, ...(gone.length ? gone.map(n => noteRow(n, `Deleted ${when(n.deleted)}`, () => open(n))) : [el('p', { className: 'empty', textContent: 'Nothing here.' })])),
+    ...(gone.length ? [button('Delete all forever', async () => { if (confirm(`Delete ${plural(gone.length, 'note')} forever?`) && await drop(gone)) draw(); }, 'danger')] : []));
+}
+
+function newNote(folder) {
+  const now = Date.now(), n = { id: newId(), folder, title: '', text: '', created: now, updated: now, deleted: 0, pinned: false, photos: [] };
+  notes.push(n); go(`#/n/${n.id}`); // stored as soon as something is typed; dropped again if left empty
+}
+// Typing is saved after a short pause, and at once when leaving the note or the app.
+function flush() {
+  const e = editing;
+  if (!e || !e.dirty) return e?.saving || Promise.resolve(true);
+  clearTimeout(e.timer); e.dirty = false;
+  e.saving = (e.saving || Promise.resolve()).then(() => save({ notes: [{ ...e.note }] })).then(ok => {
+    if (!ok) e.dirty = true;
+    if (!e.dirty) e.state.textContent = 'Saved'; else if (!ok) e.state.textContent = 'Not saved';
+    return ok;
+  });
+  return e.saving;
+}
+// A closing app has no time to finish a normal save, so unsaved text is also copied somewhere instant.
+const DRAFT = 'my-notes.draft';
+function keepDraft() {
+  if (editing?.dirty) try { localStorage.setItem(DRAFT, JSON.stringify(editing.note)); } catch { /* the normal save still runs */ }
+  flush();
+}
+async function recoverDraft() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(DRAFT)); } catch { /* unreadable copy */ }
+  const stored = d && notes.find(n => n.id === d.id);
+  if (d && !isEmpty(d) && (!stored || d.updated > stored.updated) && !await save({ notes: [{ ...d, folder: folderOf(d.folder) ? d.folder : null }] })) return; // try again next time
+  try { localStorage.removeItem(DRAFT); } catch { /* nothing to clear */ }
+}
+function touched(changes) {
+  const e = editing;
+  Object.assign(e.note, changes, { updated: Date.now() });
+  e.dirty = true; e.state.textContent = 'Saving…';
+  clearTimeout(e.timer); e.timer = setTimeout(flush, 400);
+}
+async function leaveNote() {
+  const e = editing;
+  if (!e) return;
+  const done = flush(); editing = null;
+  await done;
+  if (e.adding) await e.adding;
+  if (isEmpty(e.note) && !e.note.deleted) { await save({ dropNotes: [e.note.id] }); }
+}
+function drawNote(id) {
+  const stored = notes.find(n => n.id === id);
+  if (!stored || stored.deleted) return location.replace(home);
+  const note = { ...stored, photos: [...stored.photos] }, state = el('span', { className: 'state', role: 'status', textContent: isEmpty(note) ? '' : `Edited ${when(note.updated)}` });
+  const e = editing = { note, state, dirty: false, timer: 0, saving: null, adding: null };
+  const title = el('input', { value: note.title, placeholder: 'Title', maxLength: 200, ariaLabel: 'Title', autocomplete: 'off', oninput: () => touched({ title: title.value }) });
+  const text = el('textarea', { value: note.text, placeholder: 'Write anything…', ariaLabel: 'Note', oninput: () => { grow(); touched({ text: text.value }); } });
+  title.onkeydown = k => { if (k.key === 'Enter' && !k.isComposing) { k.preventDefault(); text.focus(); } };
+  const grow = () => { const y = scrollY; text.style.height = 'auto'; text.style.height = `${text.scrollHeight}px`; if (scrollY !== y) scrollTo(0, y); };
+  const pics = el('div', { className: 'pics' }), showPics = () => pics.replaceChildren(...note.photos.map((p, i) => {
+    const img = el('img', { alt: '' }); thumbURL(p).then(u => { if (u) img.src = u; });
+    return el('button', { type: 'button', ariaLabel: `View picture ${i + 1}`, onclick: () => viewPhoto(p, async () => {
+      note.photos = note.photos.filter(x => x !== p); touched({}); await flush(); await save({ dropPhotos: [p] }); showPics();
+    }) }, img);
+  }));
+  showPics();
+  const inputs = [el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, id: 'camera' }), el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, id: 'gallery' })];
+  const snap = button('Take photo', () => inputs[0].click()), choose = button('Add picture', () => inputs[1].click());
+  const add = async files => {
+    let failed = 0; snap.disabled = choose.disabled = true; state.textContent = 'Adding picture…';
+    for (const file of files) {
+      try {
+        const p = await shrinkPhoto(file), pid = newId(), next = { ...note, photos: [...note.photos, pid], updated: Date.now() };
+        if (await save({ notes: [next], photos: { [pid]: p } })) { note.photos = next.photos; note.updated = next.updated; } else failed++;
+      } catch { failed++; }
+    }
+    snap.disabled = choose.disabled = false; state.textContent = failed ? '' : 'Saved'; showPics();
+    if (failed) alert(`${plural(failed, 'picture')} couldn’t be added.`);
+  };
+  inputs.forEach(i => { i.onchange = () => { const files = [...i.files]; i.value = ''; if (files.length) e.adding = add(files); }; });
+  const where = el('button', { type: 'button', textContent: `Folder: ${folderOf(note.folder)?.name || 'All notes'}`, onclick: () => chooseFolder('Move note to', note.folder, null, async to => {
+    note.folder = to; e.dirty = true; const ok = await flush(); where.textContent = `Folder: ${folderOf(to)?.name || 'All notes'}`; return ok;
+  }) });
+  const pin = button(note.pinned ? 'Unpin' : 'Pin to top', async () => { note.pinned = !note.pinned; e.dirty = true; await flush(); pin.textContent = note.pinned ? 'Unpin' : 'Pin to top'; });
+  $('view').replaceChildren(el('div', { className: 'top' }, button('‹ Back', () => goUp(toFolder(folderOf(note.folder) ? note.folder : null))), state),
+    el('div', { className: 'editor' }, title, text, pics), ...inputs,
+    el('div', { className: 'row' }, snap, choose), el('div', { className: 'row' }, where, pin),
+    el('div', { className: 'row' }, button('Delete note', async () => {
+      if (isEmpty(note)) return goUp(toFolder(note.folder));
+      if (!confirm(`Delete this note? You can get it back from Recently deleted for ${TRASH_DAYS} days.`)) return;
+      note.deleted = Date.now(); e.dirty = true;
+      if (await flush()) goUp(toFolder(note.folder)); else note.deleted = 0;
+    }, 'danger')));
+  grow();
+  if (isEmpty(note)) text.focus();
+}
+async function viewPhoto(id, remove) {
+  const p = await photoGet(id).catch(() => null);
+  if (!p) return alert('That picture couldn’t be found on this device.');
+  const url = jpegURL(p.full);
+  $('viewer-img').src = url;
+  $('viewer').onclose = () => { $('viewer-img').removeAttribute('src'); URL.revokeObjectURL(url); };
+  $('viewer-remove').onclick = () => { if (confirm('Remove this picture from the note?')) { $('viewer').close(); remove(); } };
+  $('viewer').showModal();
+}
+$('viewer-close').onclick = () => $('viewer').close();
+
+function draw() {
+  const { kind, id } = place();
+  if (kind === 'n') return drawNote(id);
+  if (kind === 'trash') return drawTrash();
+  if (id && !folderOf(id)) return location.replace(home);
+  drawFolder(id);
+}
+
+async function shareFile(file) {
+  if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] });
+  const a = el('a', { href: URL.createObjectURL(file), download: file.name });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+async function makeBackup() {
+  const parts = [JSON.stringify({ format: 'my-notes-backup', version: 1, folders, notes }).slice(0, -1), ',"pictures":{']; let n = 0, missing = 0;
+  for (const id of notes.flatMap(x => x.photos)) {
+    const p = await photoGet(id);
+    if (!p) { missing++; continue; }
+    parts.push(new Blob([(n++ ? ',' : '') + JSON.stringify(id) + ':' + JSON.stringify({ full: await toBase64(p.full), thumb: await toBase64(p.thumb) })]));
+  }
+  const d = new Date(), stamp = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-');
+  return { missing, file: new File([...parts, '}}'], `my-notes-backup-${stamp}.txt`, { type: 'text/plain' }) };
+}
+// Phones only open the share menu right after a tap. If preparing took too long, a second tap saves the file.
+async function saveBackup() {
+  const b = $('backup');
+  if (!notes.length && !folders.length) return alert('There is nothing to back up yet.');
+  try {
+    if (!ready) { b.disabled = true; b.textContent = 'Preparing…'; ready = await makeBackup(); }
+    b.disabled = false; b.textContent = 'Save backup file';
+    const { file, missing } = ready;
+    await shareFile(file);
+    ready = null; b.textContent = 'Save backup';
+    if (missing) alert(`${plural(missing, 'picture')} couldn’t be found and aren’t in this backup.`);
+  } catch (e) {
+    b.disabled = false;
+    if (e.name === 'NotAllowedError' && ready) return alert('Your backup is ready. Tap “Save backup file” to save it.');
+    ready = null; b.textContent = 'Save backup';
+    if (e.name !== 'AbortError') alert('The backup didn’t work. Please try again.');
+  }
+}
+async function restore(text) {
+  const backup = readBackup(text), m = merge(folders, notes, backup), incoming = [...m.added, ...m.updated], photos = {};
+  try {
+    for (const id of incoming.flatMap(n => n.photos)) if (Object.hasOwn(backup.pictures, id)) photos[id] = { full: fromBase64(backup.pictures[id].full), thumb: fromBase64(backup.pictures[id].thumb) };
+  } catch { throw new Error('That backup is damaged, so nothing was changed.'); }
+  const keep = new Set(incoming.flatMap(n => n.photos)), dropPhotos = m.updated.flatMap(n => notes.find(x => x.id === n.id).photos).filter(id => !keep.has(id));
+  if (!await save({ folders: m.folders, notes: incoming, photos, dropPhotos })) return 'The backup could not be restored. Nothing was changed.';
+  for (const id in photos) thumbs.delete(id);
+  draw();
+  return `Added ${plural(m.added.length, 'note')} and ${plural(m.folders.length, 'folder')}. Updated ${plural(m.updated.length, 'note')}.`;
+}
+$('file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { alert(await restore(await f.text())); } catch (err) { alert(err.message); }
+};
+
+let last = location.hash || home;
+addEventListener('hashchange', async () => {
+  const now = location.hash || home; previous = last; last = now;
+  for (const d of [$('dialog'), $('viewer')]) if (d.open) d.close();
+  if (now.startsWith('#/n/')) query = '';
+  await leaveNote(); draw(); scrollTo(0, 0);
+});
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return keepDraft();
+  if (editing || $('dialog').open) return;
+  try { ({ folders, notes } = await readAll()); if (!query) draw(); } catch { /* keep what is on screen */ }
+});
+addEventListener('pagehide', keepDraft);
+(async () => {
+  try {
+    ({ folders, notes } = await readAll());
+    await recoverDraft();
+    const old = expired(notes, Date.now());
+    if (old.length) await save({ dropNotes: old.map(n => n.id), dropPhotos: old.flatMap(n => n.photos) });
+    draw();
+  } catch { problem('Your notes could not be opened. Close the app and open it again. If you’re using a private window, open the app from your Home Screen instead.'); }
+})();
+navigator.storage?.persist?.();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

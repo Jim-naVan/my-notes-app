@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My Notes</title>
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="My Notes">
+<meta name="theme-color" content="#f7f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f0e0c" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <p id="problem" class="problem" role="alert" hidden></p>
+  <div id="view"></div>
+  <input type="file" id="file" accept=".json,.txt,application/json,text/plain" hidden>
+</main>
+<dialog id="dialog"></dialog>
+<dialog id="viewer" aria-label="Picture"><img id="viewer-img" alt="Picture"><div class="row"><button type="button" id="viewer-remove" class="danger">Remove</button><button type="button" id="viewer-close">Close</button></div></dialog>
+<script src="logic.js"></script>
+<script src="db.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

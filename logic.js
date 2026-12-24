@@ -1,0 +1,51 @@
+// Pure folder, search and backup logic. The top level is parent/folder null.
+const TRASH_DAYS = 30;
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+const subfolders = (folders, id) => folders.filter(f => f.parent === id).sort(byName);
+function withDescendants(folders, id) {
+  const out = [id];
+  for (let i = 0; i < out.length; i++) for (const f of folders) if (f.parent === out[i] && !out.includes(f.id)) out.push(f.id);
+  return out;
+}
+function pathTo(folders, id) { // from the top down to the folder itself
+  const out = [];
+  for (let f = folders.find(x => x.id === id); f && !out.includes(f); f = folders.find(x => x.id === f.parent)) out.unshift(f);
+  return out;
+}
+function tree(folders, skip = null, parent = null, depth = 0) { // every folder with its depth, leaving out one branch
+  return subfolders(folders, parent).filter(f => f.id !== skip).flatMap(f => [{ folder: f, depth }, ...tree(folders, skip, f.id, depth + 1)]);
+}
+const live = n => !n.deleted;
+const notesIn = (notes, id) => notes.filter(n => live(n) && n.folder === id).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updated - a.updated);
+function countIn(folders, notes, id) { const ids = new Set(withDescendants(folders, id)); return notes.filter(n => live(n) && ids.has(n.folder)).length; }
+const isEmpty = n => !n.title.trim() && !n.text.trim() && !n.photos.length;
+const lines = n => n.text.split('\n').map(l => l.trim()).filter(Boolean);
+const titleOf = n => n.title.trim() || lines(n)[0]?.slice(0, 80) || (n.photos.length ? 'Picture' : 'New note');
+const snippet = n => (n.title.trim() ? lines(n) : lines(n).slice(1)).join(' ').slice(0, 140);
+const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+function search(folders, notes, query) { // every word must appear somewhere in the note or folder name
+  const words = plain(query).split(/\s+/).filter(Boolean), hit = s => { const t = plain(s); return words.every(w => t.includes(w)); };
+  if (!words.length) return { folders: [], notes: [] };
+  return { folders: folders.filter(f => hit(f.name)).sort(byName), notes: notes.filter(n => live(n) && hit(n.title + '\n' + n.text)).sort((a, b) => b.updated - a.updated) };
+}
+const expired = (notes, now) => notes.filter(n => n.deleted && now - n.deleted > TRASH_DAYS * 864e5);
+
+function readBackup(text) {
+  const bad = () => { throw new Error('That file isn’t a backup from this app.'); };
+  let d; try { d = JSON.parse(text); } catch { bad(); }
+  if (d?.format !== 'my-notes-backup' || ![d.folders, d.notes].every(Array.isArray)) bad();
+  const str = s => typeof s === 'string', time = n => Number.isFinite(n) && n >= 0, ids = new Set(d.folders.map(f => f.id));
+  const known = id => id === null || ids.has(id);
+  const good = ids.size === d.folders.length && d.folders.every(f => str(f.id) && str(f.name) && known(f.parent))
+    && d.folders.every(f => { const seen = new Set(); for (let x = f; x; x = d.folders.find(y => y.id === x.parent)) { if (seen.has(x.id)) return false; seen.add(x.id); } return true; })
+    && d.notes.every(n => str(n.id) && str(n.title) && str(n.text) && known(n.folder) && time(n.created) && time(n.updated) && (n.deleted == null || time(n.deleted)) && Array.isArray(n.photos) && n.photos.every(str));
+  if (!good) throw new Error('That backup is damaged, so nothing was changed.');
+  return { folders: d.folders.map(({ id, name, parent }) => ({ id, name, parent })), pictures: d.pictures || {},
+    notes: d.notes.map(({ id, folder, title, text, created, updated, deleted, pinned, photos }) => ({ id, folder, title, text, created, updated, deleted: deleted || 0, pinned: !!pinned, photos })) };
+}
+// Restoring adds what is missing and keeps whichever copy of a note was changed last. It never removes a note.
+function merge(folders, notes, backup) {
+  const haveF = new Set(folders.map(f => f.id)), haveN = new Map(notes.map(n => [n.id, n]));
+  return { folders: backup.folders.filter(f => !haveF.has(f.id)), added: backup.notes.filter(n => !haveN.has(n.id)), updated: backup.notes.filter(n => haveN.has(n.id) && n.updated > haveN.get(n.id).updated) };
+}
+if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge };
