@@ -37,14 +37,15 @@ const place = () => { const [, kind, id] = location.hash.split('/'); return { ki
 function showDialog(...kids) { $('dialog').replaceChildren(...kids.filter(Boolean)); if (!$('dialog').open) $('dialog').showModal(); $('dialog').scrollTop = 0; }
 const closeRow = () => el('div', { className: 'row' }, button('Close', () => $('dialog').close()));
 function colorPicker(chosen) {
-  const label = el('p', { className: 'muted' }), box = el('div', { className: 'swatches', role: 'group', ariaLabel: 'Folder color' });
+  const label = el('p', { className: 'muted' }), group = name => el('div', { className: 'swatches', role: 'group', ariaLabel: name }), plain = group('Regular colors'), neon = group('Neon colors');
+  const nameOf = c => { const t = c.replace('-', ' '); return t[0].toUpperCase() + t.slice(1); };
   const show = () => {
-    label.textContent = `Color: ${chosen[0].toUpperCase() + chosen.slice(1)}`;
-    for (const b of box.children) { const on = b.dataset.color === chosen; b.setAttribute('aria-pressed', on); b.textContent = on ? '✓' : ''; }
+    label.textContent = `Color: ${nameOf(chosen)}`;
+    for (const b of [...plain.children, ...neon.children]) { const on = b.dataset.color === chosen; b.setAttribute('aria-pressed', on); b.textContent = on ? '✓' : ''; }
   };
-  for (const c of COLORS) { const b = button('', () => { chosen = c; show(); }, `c-${c}`); b.dataset.color = c; b.ariaLabel = c; box.append(b); }
+  for (const [box, list] of [[plain, COLORS], [neon, NEONS]]) for (const c of list) { const b = button('', () => { chosen = c; show(); }, `c-${c}`); b.dataset.color = c; b.ariaLabel = nameOf(c); box.append(b); }
   show();
-  return { node: el('div', {}, label, box), get value() { return chosen; } };
+  return { node: el('div', {}, label, plain, el('p', { className: 'muted', textContent: 'Neon' }), neon), get value() { return chosen; } };
 }
 function nameForm(title, value, color, done) {
   const colors = colorPicker(color);

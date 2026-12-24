@@ -1,7 +1,9 @@
 // Pure folder, search and backup logic. The top level is parent/folder null.
 const TRASH_DAYS = 30;
 const COLORS = ['brown', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'];
-const colorOf = f => COLORS.includes(f?.color) ? f.color : COLORS[0]; // folders made before colors existed are brown
+const NEONS = ['pink', 'red', 'orange', 'yellow', 'lime', 'green', 'aqua', 'cyan', 'blue', 'purple'].map(c => `neon-${c}`);
+const knownColor = c => COLORS.includes(c) || NEONS.includes(c);
+const colorOf = f => knownColor(f?.color) ? f.color : COLORS[0]; // folders made before colors existed are brown
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 const subfolders = (folders, id) => folders.filter(f => f.parent === id).sort(byName);
 function withDescendants(folders, id) {
@@ -42,7 +44,7 @@ function readBackup(text) {
     && d.folders.every(f => { const seen = new Set(); for (let x = f; x; x = d.folders.find(y => y.id === x.parent)) { if (seen.has(x.id)) return false; seen.add(x.id); } return true; })
     && d.notes.every(n => str(n.id) && str(n.title) && str(n.text) && known(n.folder) && time(n.created) && time(n.updated) && (n.deleted == null || time(n.deleted)) && Array.isArray(n.photos) && n.photos.every(str));
   if (!good) throw new Error('That backup is damaged, so nothing was changed.');
-  return { folders: d.folders.map(({ id, name, parent, color }) => ({ id, name, parent, ...(COLORS.includes(color) ? { color } : {}) })), pictures: d.pictures || {},
+  return { folders: d.folders.map(({ id, name, parent, color }) => ({ id, name, parent, ...(knownColor(color) ? { color } : {}) })), pictures: d.pictures || {},
     notes: d.notes.map(({ id, folder, title, text, created, updated, deleted, pinned, photos }) => ({ id, folder, title, text, created, updated, deleted: deleted || 0, pinned: !!pinned, photos })) };
 }
 // Restoring adds what is missing and keeps whichever copy of a note was changed last. It never removes a note.
@@ -50,4 +52,4 @@ function merge(folders, notes, backup) {
   const haveF = new Set(folders.map(f => f.id)), haveN = new Map(notes.map(n => [n.id, n]));
   return { folders: backup.folders.filter(f => !haveF.has(f.id)), added: backup.notes.filter(n => !haveN.has(n.id)), updated: backup.notes.filter(n => haveN.has(n.id) && n.updated > haveN.get(n.id).updated) };
 }
-if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, colorOf };
+if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf };
