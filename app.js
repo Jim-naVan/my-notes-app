@@ -36,26 +36,37 @@ const place = () => { const [, kind, id] = location.hash.split('/'); return { ki
 
 function showDialog(...kids) { $('dialog').replaceChildren(...kids.filter(Boolean)); if (!$('dialog').open) $('dialog').showModal(); $('dialog').scrollTop = 0; }
 const closeRow = () => el('div', { className: 'row' }, button('Close', () => $('dialog').close()));
-function nameForm(title, value, done) {
+function colorPicker(chosen) {
+  const label = el('p', { className: 'muted' }), box = el('div', { className: 'swatches', role: 'group', ariaLabel: 'Folder color' });
+  const show = () => {
+    label.textContent = `Color: ${chosen[0].toUpperCase() + chosen.slice(1)}`;
+    for (const b of box.children) { const on = b.dataset.color === chosen; b.setAttribute('aria-pressed', on); b.textContent = on ? '✓' : ''; }
+  };
+  for (const c of COLORS) { const b = button('', () => { chosen = c; show(); }, `c-${c}`); b.dataset.color = c; b.ariaLabel = c; box.append(b); }
+  show();
+  return { node: el('div', {}, label, box), get value() { return chosen; } };
+}
+function nameForm(title, value, color, done) {
+  const colors = colorPicker(color);
   const input = el('input', { value, maxLength: 80, placeholder: 'For example, Recipes', autocomplete: 'off' }), error = el('p', { className: 'error', role: 'alert' }), ok = el('button', { textContent: 'Save', className: 'primary' });
-  const form = el('form', { noValidate: true }, el('h2', { textContent: title }), el('label', {}, 'Name', input), error, el('div', { className: 'row' }, button('Cancel', () => $('dialog').close()), ok));
+  const form = el('form', { noValidate: true }, el('h2', { textContent: title }), el('label', {}, 'Name', input), colors.node, error, el('div', { className: 'row' }, button('Cancel', () => $('dialog').close()), ok));
   form.onsubmit = async e => {
     e.preventDefault();
     if (ok.disabled) return;
     if (!input.value.trim()) { error.textContent = 'Enter a name.'; return; }
-    ok.disabled = true; const saved = await done(input.value.trim()); ok.disabled = false;
+    ok.disabled = true; const saved = await done(input.value.trim(), colors.value); ok.disabled = false;
     if (saved) { $('dialog').close(); draw(); } else error.textContent = 'That could not be saved.';
   };
-  showDialog(form); input.focus();
+  showDialog(form); if (!value) input.focus();
 }
 function chooseFolder(title, current, skip, done) {
   const pick = (id, name, depth) => { const b = button(name, async () => { if (id === current || await done(id)) $('dialog').close(); }, 'pick'); b.style.paddingLeft = `${8 + Math.min(depth, 8) * 20}px`; b.setAttribute('aria-current', id === current); return b; };
   showDialog(el('h2', { textContent: title }), el('div', {}, pick(null, 'All notes (top level)', 0), ...tree(folders, skip).map(({ folder, depth }) => pick(folder.id, folder.name, depth + 1))), closeRow());
 }
-const newFolder = parent => nameForm(parent ? `New folder in ${folderOf(parent).name}` : 'New folder', '', name => save({ folders: [{ id: newId(), name, parent }] }));
+const newFolder = parent => nameForm(parent ? `New folder in ${folderOf(parent).name}` : 'New folder', '', colorOf(folderOf(parent)), (name, color) => save({ folders: [{ id: newId(), name, parent, color }] }));
 function folderOptions(f) {
   showDialog(el('h2', { textContent: f.name }), el('div', { className: 'stack' },
-    button('Rename', () => nameForm('Rename folder', f.name, name => save({ folders: [{ ...f, name }] }))),
+    button('Rename or change color', () => nameForm('Name and color', f.name, colorOf(f), (name, color) => save({ folders: [{ ...f, name, color }] }))),
     button('Move to another folder', () => chooseFolder(`Move ${f.name} to`, f.parent, f.id, async id => { const ok = await save({ folders: [{ ...f, parent: id }] }); draw(); return ok; })),
     button('Delete folder', () => deleteFolder(f), 'danger')), closeRow());
 }
@@ -68,7 +79,8 @@ async function deleteFolder(f) {
   if (await save({ dropFolders: ids, notes: notes.filter(n => ids.includes(n.folder)).map(n => ({ ...n, folder: null, deleted: n.deleted || now })) })) { $('dialog').close(); goUp(toFolder(f.parent)); }
 }
 
-const folderRow = (f, sub) => el('button', { type: 'button', className: 'item', onclick: () => go(toFolder(f.id)) }, icon(FOLDER), el('span', {}, el('b', { textContent: f.name }), sub && el('small', { textContent: sub })), el('span', { className: 'count', textContent: countIn(folders, notes, f.id) }));
+const folderIcon = f => { const i = icon(FOLDER); i.classList.add('folder', `c-${colorOf(f)}`); return i; };
+const folderRow = (f, sub) => el('button', { type: 'button', className: 'item', onclick: () => go(toFolder(f.id)) }, folderIcon(f), el('span', {}, el('b', { textContent: f.name }), sub && el('small', { textContent: sub })), el('span', { className: 'count', textContent: countIn(folders, notes, f.id) }));
 function noteRow(n, sub, onclick = () => go(`#/n/${n.id}`)) {
   const text = snippet(n), img = n.photos.length ? el('img', { alt: '' }) : null;
   if (img) thumbURL(n.photos[0]).then(u => { if (u) img.src = u; });
@@ -94,9 +106,9 @@ function drawFolder(id) {
   fill();
   const up = f && el('nav', { className: 'crumbs', ariaLabel: 'Folder path' }, ...[null, ...pathTo(folders, id).slice(0, -1)].flatMap((x, i) => [i ? '›' : '', button(x ? x.name : '‹ All notes', () => goUp(toFolder(x && x.id)))]));
   const gone = notes.filter(n => n.deleted);
-  $('view').replaceChildren(...[up, el('h1', { textContent: f ? f.name : 'My Notes' }), find,
+  $('view').replaceChildren(...[up, el('h1', {}, f && folderIcon(f), f ? f.name : 'My Notes'), find,
     el('div', { className: 'row' }, button('New note', () => newNote(id), 'primary'), button(f ? 'New sub-folder' : 'New folder', () => newFolder(id))), list,
-    f && el('div', { className: 'row' }, button('Rename, move or delete folder', () => folderOptions(f))),
+    f && el('div', { className: 'row' }, button('Folder name, color, move or delete', () => folderOptions(f))),
     !f && gone.length > 0 && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go('#/trash') }, icon(BIN), el('span', {}, el('b', { textContent: 'Recently deleted' })), el('span', { className: 'count', textContent: gone.length }))),
     !f && el('section', { className: 'card pad' }, el('h2', { textContent: 'Backup' }), el('p', { className: 'muted', textContent: 'Your notes and pictures are stored only on this device. Deleting the app deletes them, so save a backup now and then. Restoring adds to what’s here.' }),
       el('div', { className: 'row' }, el('button', { type: 'button', id: 'backup', textContent: 'Save backup', onclick: saveBackup }), button('Restore', () => $('file').click())))].filter(Boolean));
