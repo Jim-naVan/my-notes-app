@@ -34,6 +34,9 @@ const checkedIn = n => n.photos.filter(p => n.checked?.includes(p));
 // Typed items: every line of a note is one, and its check is kept by its text.
 const itemsIn = n => [...new Set(lines(n))];
 const checkedLinesIn = n => itemsIn(n).filter(l => n.checkedLines?.includes(l));
+const nameOf = (n, photo) => (Object.hasOwn(n.names || {}, photo) && n.names[photo]) || '';
+const withoutPhoto = (n, photo) => ({ photos: n.photos.filter(p => p !== photo), ...(n.checked ? { checked: n.checked.filter(p => p !== photo) } : {}),
+  ...(n.names ? { names: Object.fromEntries(Object.entries(n.names).filter(([p]) => p !== photo)) } : {}) });
 const buyTotal = n => checkedIn(n).length + checkedLinesIn(n).length;
 const withCheck = (n, line, key, on) => { // the changed part of the note, for a typed line or a picture
   const rest = (line ? checkedLinesIn(n) : checkedIn(n)).filter(x => x !== key), next = on ? [...rest, key] : rest;
@@ -51,7 +54,7 @@ const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 function search(folders, notes, query) { // every word must appear somewhere in the note or folder name
   const words = plain(query).split(/\s+/).filter(Boolean), hit = s => { const t = plain(s); return words.every(w => t.includes(w)); };
   if (!words.length) return { folders: [], notes: [] };
-  return { folders: folders.filter(f => hit(f.name)).sort(byName), notes: notes.filter(n => live(n) && hit(n.title + '\n' + n.text)).sort((a, b) => b.updated - a.updated) };
+  return { folders: folders.filter(f => hit(f.name)).sort(byName), notes: notes.filter(n => live(n) && hit([n.title, n.text, ...n.photos.map(p => nameOf(n, p))].join('\n'))).sort((a, b) => b.updated - a.updated) };
 }
 const expired = (notes, now) => notes.filter(n => n.deleted && now - n.deleted > TRASH_DAYS * 864e5);
 
@@ -66,11 +69,12 @@ function readBackup(text) {
     && d.notes.every(n => str(n.id) && str(n.title) && str(n.text) && known(n.folder) && time(n.created) && time(n.updated) && (n.deleted == null || time(n.deleted)) && Array.isArray(n.photos) && n.photos.every(str));
   if (!good) throw new Error('That backup is damaged, so nothing was changed.');
   return { folders: d.folders.map(({ id, name, parent, color, checks }) => ({ id, name, parent, ...(typeof checks === 'boolean' ? { checks } : {}), ...(knownColor(color) ? { color } : {}) })), pictures: d.pictures || {},
-    notes: d.notes.map(({ id, folder, title, text, created, updated, deleted, pinned, photos, checked, checkedLines }) => ({ id, folder, title, text, created, updated, deleted: deleted || 0, pinned: !!pinned, photos, ...(Array.isArray(checked) ? { checked: checked.filter(c => photos.includes(c)) } : {}), ...(Array.isArray(checkedLines) ? { checkedLines: checkedLines.filter(str) } : {}) })) };
+    notes: d.notes.map(({ id, folder, title, text, created, updated, deleted, pinned, photos, checked, checkedLines, names }) => ({ id, folder, title, text, created, updated, deleted: deleted || 0, pinned: !!pinned, photos, ...(Array.isArray(checked) ? { checked: checked.filter(c => photos.includes(c)) } : {}), ...(Array.isArray(checkedLines) ? { checkedLines: checkedLines.filter(str) } : {}),
+      ...(names && typeof names === 'object' ? { names: Object.fromEntries(Object.entries(names).filter(([p, v]) => photos.includes(p) && str(v))) } : {}) })) };
 }
 // Restoring adds what is missing and keeps whichever copy of a note was changed last. It never removes a note.
 function merge(folders, notes, backup) {
   const haveF = new Set(folders.map(f => f.id)), haveN = new Map(notes.map(n => [n.id, n]));
   return { folders: backup.folders.filter(f => !haveF.has(f.id)), added: backup.notes.filter(n => !haveN.has(n.id)), updated: backup.notes.filter(n => haveN.has(n.id) && n.updated > haveN.get(n.id).updated) };
 }
-if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, itemsIn, checkedLinesIn, buyTotal, withCheck, toBuy };
+if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, itemsIn, checkedLinesIn, buyTotal, withCheck, nameOf, withoutPhoto, toBuy };

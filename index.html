@@ -21,7 +21,7 @@
   <input type="file" id="file" accept=".json,.txt,application/json,text/plain" hidden>
 </main>
 <dialog id="dialog"></dialog>
-<dialog id="viewer" aria-label="Picture"><img id="viewer-img" alt="Picture"><div class="row"><button type="button" id="viewer-remove" class="danger">Remove</button><button type="button" id="viewer-close">Close</button></div></dialog>
+<dialog id="viewer" aria-label="Pictures"><div id="viewer-strip" tabindex="0" aria-label="Swipe for more pictures"></div><div class="caption"><button type="button" id="viewer-prev" aria-label="Previous picture">‹</button><div id="viewer-text" role="status"></div><button type="button" id="viewer-next" aria-label="Next picture">›</button></div><button type="button" id="viewer-check" class="line"><span class="box" aria-hidden="true"></span><span>To buy</span></button><div class="row"><button type="button" id="viewer-remove" class="danger">Remove</button><button type="button" id="viewer-close">Close</button></div></dialog>
 <script src="logic.js"></script>
 <script src="db.js"></script>
 <script src="app.js"></script>

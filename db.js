@@ -31,6 +31,17 @@ function thumbURL(id) {
   return thumbs.get(id);
 }
 
+// Small copies used to be 160 px, which looks blurry in the shopping grid. This makes a sharper one from the full picture.
+const THUMB = 360;
+let sharpening = Promise.resolve();
+const sharpen = (id, inUse) => sharpening = sharpening.then(async () => {
+  const p = await photoGet(id); if (!p) return null;
+  const { thumb } = await shrinkPhoto(new Blob([p.full], { type: 'image/jpeg' }));
+  if (!inUse()) return null;
+  await write({ photos: { [id]: { full: p.full, thumb } } });
+  const url = jpegURL(thumb); thumbs.set(id, Promise.resolve(url)); return url;
+}).catch(() => null);
+
 // Redrawing shrinks the picture and drops hidden details such as location.
 async function shrinkPhoto(file) {
   const url = URL.createObjectURL(file);
@@ -46,7 +57,7 @@ async function shrinkPhoto(file) {
       if (!blob) throw new Error('no image');
       return blob.arrayBuffer();
     };
-    return { full: await draw(1200, 0.75), thumb: await draw(160, 0.7) };
+    return { full: await draw(1200, 0.75), thumb: await draw(THUMB, 0.7) };
   } finally { URL.revokeObjectURL(url); }
 }
 

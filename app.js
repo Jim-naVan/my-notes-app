@@ -98,15 +98,27 @@ function checkable(node, on, set, name) {
   node.onclick = async () => { on = !on; show(); if (await set(on) === false) { on = !on; show(); } };
   show(); return node;
 }
-function buyTile(view, i, on, set) {
-  const buy = button(''), tile = el('div', {}, view, buy); buy.ariaLabel = `Buy item ${i + 1}`;
-  checkable(buy, on, set, v => { buy.textContent = v ? '✓ Buy' : 'Buy'; tile.className = v ? 'tile on' : 'tile'; }); return tile;
+// A picture with its check box in the corner and its name underneath: a box to type in, or plain text without "rename".
+function buyTile(view, i, on, set, name, rename) {
+  const buy = el('button', { type: 'button', className: 'check' }, el('span', { className: 'box', ariaHidden: 'true' })), tile = el('div', {}, el('div', { className: 'shot' }, view, buy));
+  const label = v => { buy.ariaLabel = `Buy ${v || `picture ${i + 1}`}`; }; label(name);
+  if (rename) {
+    const box = el('textarea', { className: 'name', rows: 2, maxLength: 60, value: name, placeholder: 'Name', ariaLabel: `Name of picture ${i + 1}`, autocomplete: 'off',
+      oninput: () => { if (/\n/.test(box.value)) box.value = box.value.replace(/\s*\n\s*/g, ' '); label(box.value.trim()); rename(box.value); },
+      onkeydown: k => { if (k.key === 'Enter' && !k.isComposing) { k.preventDefault(); box.blur(); } } });
+    tile.append(box);
+  } else if (name) tile.append(el('p', { className: 'name', textContent: name }));
+  checkable(buy, on, set, v => { buy.firstChild.textContent = v ? '✓' : ''; tile.className = v ? 'tile on' : 'tile'; }); return tile;
 }
 function buyLine(text, on, set) {
   const box = el('span', { className: 'box', ariaHidden: 'true' }), row = el('button', { type: 'button', className: 'line' }, box, el('span', { textContent: text }));
   return checkable(row, on, set, v => { box.textContent = v ? '✓' : ''; });
 }
-const pictureButton = (p, i, onclick) => { const img = el('img', { alt: '' }); thumbURL(p).then(u => { if (u) img.src = u; }); return el('button', { type: 'button', ariaLabel: `View picture ${i + 1}`, onclick }, img); };
+const pictureButton = (p, i, onclick, large) => {
+  const img = el('img', { alt: '' }); thumbURL(p).then(u => { if (u) img.src = u; });
+  if (large) img.onload = () => { img.onload = null; if (Math.max(img.naturalWidth, img.naturalHeight) === 160) sharpen(p, () => notes.some(n => n.photos.includes(p))).then(u => { if (u) img.src = u; }); };
+  const b = el('button', { type: 'button', ariaLabel: `View picture ${i + 1}`, onclick }, img); b.dataset.photo = p; return b;
+};
 async function uncheckAll(id) {
   const count = buyCount(id);
   if (confirm(`Uncheck ${count === 1 ? 'the 1 checked item' : `all ${count} checked items`}? The pictures and notes stay.`) && await save({ notes: toBuy(folders, notes, id).map(n => ({ ...n, checked: [], checkedLines: [] })) })) draw();
@@ -124,10 +136,10 @@ function drawBuy(id) {
   });
   const groups = toBuy(folders, notes, id).sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' })).map(n => el('section', { className: 'card pad' },
     el('h2', {}, button(titleOf(n), () => go(`#/n/${n.id}`), 'open')), ...checkedLinesIn(n).map(l => buyLine(l, true, setter(n.id, true, l))),
-    el('div', { className: 'pics checks' }, ...checkedIn(n).map((p, i) => buyTile(pictureButton(p, i, () => viewPhoto(p)), i, true, setter(n.id, false, p))))));
+    el('div', { className: 'pics checks' }, ...checkedIn(n).map((p, i) => buyTile(pictureButton(p, i, () => viewPhoto(p), true), i, true, setter(n.id, false, p), nameOf(n, p))))));
   show();
   $('view').replaceChildren(el('nav', { className: 'crumbs' }, button(`‹ ${f ? f.name : 'All notes'}`, () => goUp(toFolder(id)))), el('h1', { textContent: TODAY }), el('div', { className: 'buying' }, el('div', {}, count, clear)),
-    el('p', { className: 'muted', textContent: groups.length ? 'Tap an item to uncheck it once you have it. It stays in its own note for next time.' : 'Open a category and tap Buy on the items you need. They will show up here.' }), ...groups);
+    el('p', { className: 'muted', textContent: groups.length ? 'Tap an item to uncheck it once you have it. It stays in its own note for next time.' : 'Open a category and check the items you need. They will show up here.' }), ...groups);
 }
 
 function drawFolder(id) {
@@ -210,22 +222,36 @@ async function leaveNote() {
   if (e.adding) await e.adding;
   if (isEmpty(e.note) && !e.note.deleted) { await save({ dropNotes: [e.note.id] }); }
 }
+// The collection in the veg folder: choose which ones to add. Ones whose name is already in the note are left out.
+async function chooseVegetables(have, done) {
+  let list;
+  try { const r = await fetch('veg/list.json'); if (!r.ok) throw 0; list = await r.json(); } catch { return alert('The vegetable pictures couldn’t be loaded. Check your internet connection and try again.'); }
+  const known = new Set(have.map(n => plain(n.trim()))), left = list.filter(v => !known.has(plain(v.name))), chosen = new Set(left);
+  const go = button('', () => { const picks = left.filter(v => chosen.has(v)); $('dialog').close(); done(picks.map(v => async () => { const r = await fetch(`veg/${v.file}`); if (!r.ok) throw 0; return r.blob(); }), picks.map(v => v.name)); }, 'primary');
+  const show = () => { go.textContent = `Add ${plural(chosen.size, 'picture')}`; go.disabled = !chosen.size; };
+  const rows = left.map(v => { const line = buyLine(v.name, true, on => { on ? chosen.add(v) : chosen.delete(v); show(); }); line.append(el('img', { src: `veg/${v.file}`, alt: '', loading: 'lazy' })); return line; });
+  const all = on => rows.forEach(r => { if ((r.getAttribute('aria-pressed') === 'true') !== on) r.click(); });
+  show();
+  showDialog(el('h2', { textContent: 'Asian vegetables' }), el('p', { className: 'muted', textContent: left.length ? 'Uncheck the ones you don’t want, then tap Add. You can rename or remove them later.' : 'All of these vegetables are already in this note.' }),
+    left.length > 0 && el('div', { className: 'row' }, button('Check all', () => all(true)), button('Uncheck all', () => all(false))), el('div', { className: 'veg' }, ...rows),
+    el('p', { className: 'muted' }, el('a', { href: 'veg/credits.html', target: '_blank', rel: 'noopener', textContent: 'Picture credits' })), el('div', { className: 'row sticky' }, button('Close', () => $('dialog').close()), left.length > 0 && go));
+}
 function drawNote(id) {
   const stored = notes.find(n => n.id === id);
   if (!stored || stored.deleted) return location.replace(home);
   const note = { ...stored, photos: [...stored.photos] }, state = el('span', { className: 'state', role: 'status', textContent: isEmpty(note) ? '' : `Edited ${when(note.updated)}` });
   const e = editing = { note, state, dirty: false, timer: 0, saving: null, adding: null };
-  const title = el('input', { value: note.title, placeholder: 'Title', maxLength: 200, ariaLabel: 'Title', autocomplete: 'off', oninput: () => touched({ title: title.value }) });
+  const title = el('input', { value: note.title, placeholder: 'Title', maxLength: 200, ariaLabel: 'Title', autocomplete: 'off', oninput: () => { touched({ title: title.value }); showVeg(); } });
   const text = el('textarea', { value: note.text, placeholder: 'Write anything…', ariaLabel: 'Note', oninput: () => { grow(); touched({ text: text.value }); type.hidden = !checksOn(folders, note.folder) || !itemsIn(note).length; } });
   title.onkeydown = k => { if (k.key === 'Enter' && !k.isComposing) { k.preventDefault(); if (!text.hidden) text.focus(); } };
   const grow = () => { const y = scrollY; text.style.height = 'auto'; text.style.height = `${text.scrollHeight}px`; if (scrollY !== y) scrollTo(0, y); };
   const pics = el('div'), showPics = () => {
     const checks = checksOn(folders, note.folder); pics.className = checks ? 'pics checks' : 'pics';
     pics.replaceChildren(...note.photos.map((p, i) => {
-      const view = pictureButton(p, i, () => viewPhoto(p, async () => {
-        note.photos = note.photos.filter(x => x !== p); if (note.checked) note.checked = checkedIn(note); touched({}); await flush(); await save({ dropPhotos: [p] }); showPics();
-      }));
-      return checks ? buyTile(view, i, checkedIn(note).includes(p), setCheck(false, p)) : view;
+      const view = pictureButton(p, i, () => viewPhoto(p, async gone => {
+        touched(withoutPhoto(note, gone)); await flush(); await save({ dropPhotos: [gone] }); showPics();
+      }), checks);
+      return checks ? buyTile(view, i, checkedIn(note).includes(p), setCheck(false, p), nameOf(note, p), v => touched({ names: { ...note.names, [p]: v.trim() } })) : view;
     }));
   };
   // Like pinning, checking doesn't count as editing the note, so the notes keep their order.
@@ -242,25 +268,31 @@ function drawNote(id) {
   showPics();
   const inputs = [el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, id: 'camera' }), el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, id: 'gallery' })];
   const snap = button('Take photo', () => inputs[0].click()), choose = button('Add picture', () => inputs[1].click());
-  const add = async files => {
-    let failed = 0; snap.disabled = choose.disabled = true; state.textContent = 'Adding picture…';
-    for (const file of files) {
+  const add = async (files, names = []) => {
+    let failed = 0; snap.disabled = choose.disabled = veg.disabled = true; state.textContent = 'Adding picture…';
+    for (const [k, file] of files.entries()) {
+      if (names.length) state.textContent = `Adding ${k + 1} of ${files.length}…`;
       try {
-        const p = await shrinkPhoto(file), pid = newId(), next = { ...note, photos: [...note.photos, pid], updated: Date.now() };
-        if (await save({ notes: [next], photos: { [pid]: p } })) { note.photos = next.photos; note.updated = next.updated; } else failed++;
+        const p = await shrinkPhoto(typeof file === 'function' ? await file() : file), pid = newId();
+        const next = { ...note, photos: [...note.photos, pid], ...(names[k] ? { names: { ...note.names, [pid]: names[k] } } : {}), updated: Date.now() };
+        if (await save({ notes: [next], photos: { [pid]: p } })) { note.photos = next.photos; if (names[k]) note.names = { ...note.names, [pid]: names[k] }; note.updated = next.updated; } else failed++;
       } catch { failed++; }
     }
     if (failed < files.length) await save({ notes: [{ ...note }] }); // keeps anything typed or checked while the pictures were being added
-    snap.disabled = choose.disabled = false; state.textContent = failed ? '' : 'Saved'; showPics();
+    snap.disabled = choose.disabled = veg.disabled = false; state.textContent = failed ? '' : 'Saved'; showPics();
     if (failed) alert(`${plural(failed, 'picture')} couldn’t be added.`);
   };
   inputs.forEach(i => { i.onchange = () => { const files = [...i.files]; i.value = ''; if (files.length) e.adding = add(files); }; });
+  // Ready-made pictures with names, offered in shopping notes about vegetables.
+  const veg = button('Add Asian vegetables with pictures', () => chooseVegetables(note.photos.map(p => nameOf(note, p)), (files, names) => { e.adding = add(files, names); }), 'wide');
+  const showVeg = () => { veg.hidden = !(checksOn(folders, note.folder) && /veg|produce|greens/i.test(note.title)); };
+  showVeg();
   const where = el('button', { type: 'button', textContent: `Folder: ${folderOf(note.folder)?.name || 'All notes'}`, onclick: () => chooseFolder('Move note to', note.folder, null, async to => {
-    note.folder = to; e.dirty = true; const ok = await flush(); where.textContent = `Folder: ${folderOf(to)?.name || 'All notes'}`; showPics(); showText(); grow(); return ok;
+    note.folder = to; e.dirty = true; const ok = await flush(); where.textContent = `Folder: ${folderOf(to)?.name || 'All notes'}`; showPics(); showText(); showVeg(); grow(); return ok;
   }) });
   const pin = button(note.pinned ? 'Unpin' : 'Pin to top', async () => { note.pinned = !note.pinned; e.dirty = true; await flush(); pin.textContent = note.pinned ? 'Unpin' : 'Pin to top'; });
   $('view').replaceChildren(el('div', { className: 'top' }, button('‹ Back', () => goUp(previous?.startsWith('#/buy') ? previous : toFolder(folderOf(note.folder) ? note.folder : null))), state),
-    el('div', { className: 'editor' }, title, text, items, type, pics), ...inputs,
+    el('div', { className: 'editor' }, title, text, items, type, pics), ...inputs, veg,
     el('div', { className: 'row' }, snap, choose), el('div', { className: 'row' }, where, pin),
     el('div', { className: 'row' }, button('Delete note', async () => {
       if (isEmpty(note)) return goUp(toFolder(note.folder));
@@ -271,15 +303,47 @@ function drawNote(id) {
   grow();
   if (isEmpty(note)) text.focus();
 }
-async function viewPhoto(id, remove) {
-  const p = await photoGet(id).catch(() => null);
-  if (!p) return alert('That picture couldn’t be found on this device.');
-  const url = jpegURL(p.full);
-  $('viewer-img').src = url;
-  $('viewer').onclose = () => { $('viewer-img').removeAttribute('src'); URL.revokeObjectURL(url); };
-  $('viewer-remove').hidden = !remove;
-  $('viewer-remove').onclick = () => { if (confirm('Remove this picture from the note?')) { $('viewer').close(); remove(); } };
+// Full-size pictures, one per page of a strip that is swiped sideways. It follows the pictures on the screen behind it,
+// including their names and check boxes. Only the picture in view and its neighbors are loaded.
+function viewPhoto(id, remove) {
+  const shots = [...$('view').querySelectorAll('button[data-photo]')], strip = $('viewer-strip'), urls = new Map(); let at = -1;
+  const slides = shots.map(() => el('div', { className: 'slide' }, el('img', { alt: '' })));
+  const load = async i => {
+    if (urls.has(i)) return;
+    urls.set(i, null); const p = await photoGet(shots[i].dataset.photo).catch(() => null);
+    if (!urls.has(i)) return; // swiped away or closed meanwhile
+    if (!p) { slides[i].replaceChildren(el('p', { className: 'muted', textContent: 'That picture couldn’t be found on this device.' })); return; }
+    urls.set(i, jpegURL(p.full)); slides[i].firstChild.src = urls.get(i);
+  };
+  const unload = i => { const u = urls.get(i); urls.delete(i); if (u) { slides[i].firstChild.removeAttribute('src'); URL.revokeObjectURL(u); } };
+  const check = () => shots[at].closest('.tile')?.querySelector('.check');
+  const caption = () => {
+    const name = shots[at].closest('.tile')?.querySelector('.name'), text = name ? (name.value ?? name.textContent).trim() : '', on = check()?.getAttribute('aria-pressed') === 'true';
+    $('viewer-text').replaceChildren(...[text && el('b', { textContent: text }), shots.length > 1 && el('span', { textContent: `${at + 1} of ${shots.length}` })].filter(Boolean));
+    $('viewer-check').hidden = !check(); $('viewer-check').setAttribute('aria-pressed', on); $('viewer-check').firstChild.textContent = on ? '✓' : '';
+    $('viewer-prev').disabled = at === 0; $('viewer-next').disabled = at === shots.length - 1;
+  };
+  const show = i => {
+    if (i === at || !shots[i]) return;
+    if (slides[at]) slides[at].firstChild.removeAttribute('id');
+    at = i; slides[i].firstChild.id = 'viewer-img';
+    for (const k of [...urls.keys()]) if (Math.abs(k - i) > 1) unload(k);
+    for (const k of [i, i + 1, i - 1]) if (shots[k]) load(k);
+    caption();
+  };
+  const move = step => { const i = Math.min(Math.max(at + step, 0), shots.length - 1); strip.scrollTo({ left: i * strip.clientWidth, behavior: 'smooth' }); };
+  strip.replaceChildren(...slides);
   $('viewer').showModal();
+  const first = Math.max(0, shots.findIndex(b => b.dataset.photo === id));
+  strip.scrollLeft = first * strip.clientWidth; show(first);
+  strip.onscroll = () => show(Math.round(strip.scrollLeft / strip.clientWidth));
+  $('viewer-prev').hidden = $('viewer-next').hidden = shots.length < 2;
+  $('viewer-prev').onclick = () => move(-1); $('viewer-next').onclick = () => move(1);
+  $('viewer').onkeydown = k => { if (k.key === 'ArrowLeft' || k.key === 'ArrowRight') { k.preventDefault(); move(k.key === 'ArrowLeft' ? -1 : 1); } };
+  $('viewer-check').onclick = () => { check()?.click(); caption(); };
+  $('viewer').onclose = () => { strip.onscroll = null; for (const k of [...urls.keys()]) unload(k); strip.replaceChildren(); };
+  $('viewer-remove').hidden = !remove;
+  $('viewer-remove').onclick = () => { const gone = shots[at].dataset.photo; if (confirm('Remove this picture from the note?')) { $('viewer').close(); remove(gone); } };
 }
 $('viewer-close').onclick = () => $('viewer').close();
 
