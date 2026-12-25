@@ -38,5 +38,8 @@ dialog{border:0;border-radius:18px;padding:18px;background:var(--surface);color:
 .pics .tile button{display:block;width:100%;height:auto;border-radius:0}.pics .tile img{width:100%;height:auto;aspect-ratio:1;border-radius:0}.pics .tile button+button{min-height:44px;border-top:1px solid var(--line);font-weight:600}.pics .tile.on button+button{background:var(--accent);color:#fff}
 .pics .tile button:focus-visible{outline-offset:-3px}
 .item small.buy{color:var(--accent);font-weight:600}@media(prefers-color-scheme:dark){.item small.buy{color:#e0a94a}}
-.buying{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 12px}
-.editor textarea:has(+ .checks:not(:empty)){min-height:3.2em}
+.buying{margin:0 0 12px}.buying>div{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px}
+.editor textarea:has(~ .checks:not(:empty)){min-height:3.2em}
+.line{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 0;border:0;border-top:1px solid var(--line);border-radius:0;text-align:left}.line:first-child{border-top:0}.line>span+span{flex:1;min-width:0;overflow-wrap:anywhere}
+.line .box{flex:none;display:grid;place-items:center;width:28px;height:28px;border:2px solid var(--axis);border-radius:7px;font-weight:700;line-height:1}.line[aria-pressed=true]{font-weight:600}.line[aria-pressed=true] .box{background:var(--accent);border-color:var(--accent);color:#fff}
+.lines{margin-bottom:12px}h2 .open{border:0;padding:0;font-weight:600;text-align:left;text-decoration:underline;overflow-wrap:anywhere}.card .line{border-top:1px solid var(--line)}

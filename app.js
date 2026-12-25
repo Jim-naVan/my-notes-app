@@ -82,15 +82,53 @@ async function deleteFolder(f) {
 }
 
 const folderIcon = f => { const i = icon(FOLDER); i.classList.add('folder', `c-${colorOf(f)}`); return i; };
-const buyCount = id => toBuy(folders, notes, id).reduce((sum, n) => sum + checkedIn(n).length, 0);
+const buyCount = id => toBuy(folders, notes, id).reduce((sum, n) => sum + buyTotal(n), 0);
 const buyText = count => count > 0 && el('small', { className: 'buy', textContent: `✓ ${count} to buy` });
 const folderRow = (f, sub) => el('button', { type: 'button', className: 'item', onclick: () => go(toFolder(f.id)) }, folderIcon(f), el('span', {}, el('b', { textContent: f.name }), sub && el('small', { textContent: sub }), buyText(buyCount(f.id))), el('span', { className: 'count', textContent: countIn(folders, notes, f.id) }));
 function noteRow(n, sub, onclick = () => go(`#/n/${n.id}`)) {
   const text = snippet(n), img = n.photos.length ? el('img', { alt: '' }) : null;
   if (img) thumbURL(n.photos[0]).then(u => { if (u) img.src = u; });
-  return el('button', { type: 'button', className: 'item', onclick }, n.pinned && !n.deleted && icon(PIN), el('span', {}, el('b', { textContent: titleOf(n) }), text && el('small', { textContent: text }), el('small', { textContent: sub || when(n.updated) }), !n.deleted && checksOn(folders, n.folder) && buyText(checkedIn(n).length)), img);
+  return el('button', { type: 'button', className: 'item', onclick }, n.pinned && !n.deleted && icon(PIN), el('span', {}, el('b', { textContent: titleOf(n) }), text && el('small', { textContent: text }), el('small', { textContent: sub || when(n.updated) }), !n.deleted && checksOn(folders, n.folder) && buyText(buyTotal(n))), img);
 }
 const pathText = id => ['All notes', ...pathTo(folders, id).map(f => f.name)].join(' › ');
+
+// Checkable items. "set" gets the new state and says whether it could be saved.
+function checkable(node, on, set, name) {
+  const show = () => { node.setAttribute('aria-pressed', on); name(on); };
+  node.onclick = async () => { on = !on; show(); if (await set(on) === false) { on = !on; show(); } };
+  show(); return node;
+}
+function buyTile(view, i, on, set) {
+  const buy = button(''), tile = el('div', {}, view, buy); buy.ariaLabel = `Buy item ${i + 1}`;
+  checkable(buy, on, set, v => { buy.textContent = v ? '✓ Buy' : 'Buy'; tile.className = v ? 'tile on' : 'tile'; }); return tile;
+}
+function buyLine(text, on, set) {
+  const box = el('span', { className: 'box', ariaHidden: 'true' }), row = el('button', { type: 'button', className: 'line' }, box, el('span', { textContent: text }));
+  return checkable(row, on, set, v => { box.textContent = v ? '✓' : ''; });
+}
+const pictureButton = (p, i, onclick) => { const img = el('img', { alt: '' }); thumbURL(p).then(u => { if (u) img.src = u; }); return el('button', { type: 'button', ariaLabel: `View picture ${i + 1}`, onclick }, img); };
+async function uncheckAll(id) {
+  const count = buyCount(id);
+  if (confirm(`Uncheck ${count === 1 ? 'the 1 checked item' : `all ${count} checked items`}? The pictures and notes stay.`) && await save({ notes: toBuy(folders, notes, id).map(n => ({ ...n, checked: [], checkedLines: [] })) })) draw();
+}
+// Today's Shopping List: everything checked in a folder (or everywhere) on one page. It only shows the items; they stay in their own notes. Unchecked items stay in view until the page is left, so a wrong tap can be undone.
+const TODAY = 'Today’s Shopping List', BAG = '<path d="M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8M9.500 14l2 2 3.500-3.500"/>', toToday = id => id ? `#/buy/${id}` : '#/buy';
+let buyQueue = Promise.resolve();
+function drawBuy(id) {
+  const f = folderOf(id), count = el('b', { role: 'status' }), show = () => { const n = buyCount(id); count.textContent = n ? `${plural(n, 'item')} to buy` : groups.length ? 'All done. Nothing left to buy.' : 'Nothing checked yet.'; clear.hidden = !n; };
+  const clear = button('Uncheck all', () => uncheckAll(id));
+  // One at a time and always from the newest copy, so quick taps don't undo each other.
+  const setter = (noteId, line, key) => on => buyQueue = buyQueue.then(async () => {
+    const n = notes.find(x => x.id === noteId); if (!n) return false;
+    const ok = await save({ notes: [{ ...n, ...withCheck(n, line, key, on) }] }); show(); return ok;
+  });
+  const groups = toBuy(folders, notes, id).sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' })).map(n => el('section', { className: 'card pad' },
+    el('h2', {}, button(titleOf(n), () => go(`#/n/${n.id}`), 'open')), ...checkedLinesIn(n).map(l => buyLine(l, true, setter(n.id, true, l))),
+    el('div', { className: 'pics checks' }, ...checkedIn(n).map((p, i) => buyTile(pictureButton(p, i, () => viewPhoto(p)), i, true, setter(n.id, false, p))))));
+  show();
+  $('view').replaceChildren(el('nav', { className: 'crumbs' }, button(`‹ ${f ? f.name : 'All notes'}`, () => goUp(toFolder(id)))), el('h1', { textContent: TODAY }), el('div', { className: 'buying' }, el('div', {}, count, clear)),
+    el('p', { className: 'muted', textContent: groups.length ? 'Tap an item to uncheck it once you have it. It stays in its own note for next time.' : 'Open a category and tap Buy on the items you need. They will show up here.' }), ...groups);
+}
 
 function drawFolder(id) {
   const f = folderOf(id), list = el('div', { className: 'card' });
@@ -109,13 +147,10 @@ function drawFolder(id) {
   const find = el('input', { type: 'search', className: 'search', placeholder: 'Search all notes', ariaLabel: 'Search all notes', value: query, autocomplete: 'off', oninput: () => { query = find.value; fill(); } });
   fill();
   const up = f && el('nav', { className: 'crumbs', ariaLabel: 'Folder path' }, ...[null, ...pathTo(folders, id).slice(0, -1)].flatMap((x, i) => [i ? '›' : '', button(x ? x.name : '‹ All notes', () => goUp(toFolder(x && x.id)))]));
-  const gone = notes.filter(n => n.deleted), buying = f ? buyCount(id) : 0;
-  const uncheck = async () => {
-    if (confirm(`Uncheck ${buying === 1 ? 'the 1 checked item' : `all ${buying} checked items`}? The pictures and notes stay.`) && await save({ notes: toBuy(folders, notes, id).map(n => ({ ...n, checked: [] })) })) draw();
-  };
+  const gone = notes.filter(n => n.deleted), buying = buyCount(id);
   $('view').replaceChildren(...[up, el('h1', {}, f && folderIcon(f), f ? f.name : 'My Notes'), find,
     el('div', { className: 'row' }, button('New note', () => newNote(id), 'primary'), button(f ? 'New sub-folder' : 'New folder', () => newFolder(id))),
-    buying > 0 && el('div', { className: 'buying' }, el('b', { textContent: `${plural(buying, 'item')} to buy` }), button('Uncheck all', uncheck)), list,
+    (buying > 0 || checksOn(folders, id)) && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go(toToday(id)) }, icon(BAG), el('span', {}, el('b', { textContent: TODAY }), buying ? buyText(buying) : el('small', { textContent: 'Nothing checked yet' })))), list,
     f && el('div', { className: 'row' }, button('Folder name, color, move or delete', () => folderOptions(f))),
     !f && gone.length > 0 && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go('#/trash') }, icon(BIN), el('span', {}, el('b', { textContent: 'Recently deleted' })), el('span', { className: 'count', textContent: gone.length }))),
     !f && el('section', { className: 'card pad' }, el('h2', { textContent: 'Backup' }), el('p', { className: 'muted', textContent: 'Your notes and pictures are stored only on this device. Deleting the app deletes them, so save a backup now and then. Restoring adds to what’s here.' }),
@@ -181,23 +216,29 @@ function drawNote(id) {
   const note = { ...stored, photos: [...stored.photos] }, state = el('span', { className: 'state', role: 'status', textContent: isEmpty(note) ? '' : `Edited ${when(note.updated)}` });
   const e = editing = { note, state, dirty: false, timer: 0, saving: null, adding: null };
   const title = el('input', { value: note.title, placeholder: 'Title', maxLength: 200, ariaLabel: 'Title', autocomplete: 'off', oninput: () => touched({ title: title.value }) });
-  const text = el('textarea', { value: note.text, placeholder: 'Write anything…', ariaLabel: 'Note', oninput: () => { grow(); touched({ text: text.value }); } });
-  title.onkeydown = k => { if (k.key === 'Enter' && !k.isComposing) { k.preventDefault(); text.focus(); } };
+  const text = el('textarea', { value: note.text, placeholder: 'Write anything…', ariaLabel: 'Note', oninput: () => { grow(); touched({ text: text.value }); type.hidden = !checksOn(folders, note.folder) || !itemsIn(note).length; } });
+  title.onkeydown = k => { if (k.key === 'Enter' && !k.isComposing) { k.preventDefault(); if (!text.hidden) text.focus(); } };
   const grow = () => { const y = scrollY; text.style.height = 'auto'; text.style.height = `${text.scrollHeight}px`; if (scrollY !== y) scrollTo(0, y); };
   const pics = el('div'), showPics = () => {
     const checks = checksOn(folders, note.folder); pics.className = checks ? 'pics checks' : 'pics';
     pics.replaceChildren(...note.photos.map((p, i) => {
-    const img = el('img', { alt: '' }); thumbURL(p).then(u => { if (u) img.src = u; });
-    const view = el('button', { type: 'button', ariaLabel: `View picture ${i + 1}`, onclick: () => viewPhoto(p, async () => {
-      note.photos = note.photos.filter(x => x !== p); if (note.checked) note.checked = checkedIn(note); touched({}); await flush(); await save({ dropPhotos: [p] }); showPics();
-    }) }, img);
-    if (!checks) return view;
-    // Like pinning, checking doesn't count as editing the note, so the notes keep their order.
-    const buy = button('', async () => { note.checked = note.checked?.includes(p) ? note.checked.filter(x => x !== p) : [...(note.checked || []), p]; show(); e.dirty = true; await flush(); }), tile = el('div', {}, view, buy);
-    const show = () => { const on = !!note.checked?.includes(p); buy.textContent = on ? '✓ Buy' : 'Buy'; buy.ariaLabel = `Buy item ${i + 1}`; buy.setAttribute('aria-pressed', on); tile.className = on ? 'tile on' : 'tile'; };
-    show(); return tile;
+      const view = pictureButton(p, i, () => viewPhoto(p, async () => {
+        note.photos = note.photos.filter(x => x !== p); if (note.checked) note.checked = checkedIn(note); touched({}); await flush(); await save({ dropPhotos: [p] }); showPics();
+      }));
+      return checks ? buyTile(view, i, checkedIn(note).includes(p), setCheck(false, p)) : view;
     }));
   };
+  // Like pinning, checking doesn't count as editing the note, so the notes keep their order.
+  const setCheck = (line, key) => on => { Object.assign(note, withCheck(note, line, key, on)); e.dirty = true; return flush(); };
+  // In shopping folders the typed lines are shown as items to check, with a button to go back to typing.
+  let typing = !itemsIn(note).length;
+  const items = el('div', { className: 'lines' }), type = button('', () => { typing = !typing; showText(); if (typing) { grow(); text.focus(); } });
+  const showText = () => {
+    const checks = checksOn(folders, note.folder), some = itemsIn(note).length > 0, listed = checks && some && !typing;
+    text.hidden = listed; items.hidden = !listed; type.hidden = !checks || !some; type.textContent = listed ? 'Edit typed items' : 'Show as items to check';
+    items.replaceChildren(...(listed ? itemsIn(note).map(l => buyLine(l, checkedLinesIn(note).includes(l), setCheck(true, l))) : []));
+  };
+  showText();
   showPics();
   const inputs = [el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, id: 'camera' }), el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, id: 'gallery' })];
   const snap = button('Take photo', () => inputs[0].click()), choose = button('Add picture', () => inputs[1].click());
@@ -215,11 +256,11 @@ function drawNote(id) {
   };
   inputs.forEach(i => { i.onchange = () => { const files = [...i.files]; i.value = ''; if (files.length) e.adding = add(files); }; });
   const where = el('button', { type: 'button', textContent: `Folder: ${folderOf(note.folder)?.name || 'All notes'}`, onclick: () => chooseFolder('Move note to', note.folder, null, async to => {
-    note.folder = to; e.dirty = true; const ok = await flush(); where.textContent = `Folder: ${folderOf(to)?.name || 'All notes'}`; showPics(); return ok;
+    note.folder = to; e.dirty = true; const ok = await flush(); where.textContent = `Folder: ${folderOf(to)?.name || 'All notes'}`; showPics(); showText(); grow(); return ok;
   }) });
   const pin = button(note.pinned ? 'Unpin' : 'Pin to top', async () => { note.pinned = !note.pinned; e.dirty = true; await flush(); pin.textContent = note.pinned ? 'Unpin' : 'Pin to top'; });
-  $('view').replaceChildren(el('div', { className: 'top' }, button('‹ Back', () => goUp(toFolder(folderOf(note.folder) ? note.folder : null))), state),
-    el('div', { className: 'editor' }, title, text, pics), ...inputs,
+  $('view').replaceChildren(el('div', { className: 'top' }, button('‹ Back', () => goUp(previous?.startsWith('#/buy') ? previous : toFolder(folderOf(note.folder) ? note.folder : null))), state),
+    el('div', { className: 'editor' }, title, text, items, type, pics), ...inputs,
     el('div', { className: 'row' }, snap, choose), el('div', { className: 'row' }, where, pin),
     el('div', { className: 'row' }, button('Delete note', async () => {
       if (isEmpty(note)) return goUp(toFolder(note.folder));
@@ -236,6 +277,7 @@ async function viewPhoto(id, remove) {
   const url = jpegURL(p.full);
   $('viewer-img').src = url;
   $('viewer').onclose = () => { $('viewer-img').removeAttribute('src'); URL.revokeObjectURL(url); };
+  $('viewer-remove').hidden = !remove;
   $('viewer-remove').onclick = () => { if (confirm('Remove this picture from the note?')) { $('viewer').close(); remove(); } };
   $('viewer').showModal();
 }
@@ -246,6 +288,7 @@ function draw() {
   if (kind === 'n') return drawNote(id);
   if (kind === 'trash') return drawTrash();
   if (id && !folderOf(id)) return location.replace(home);
+  if (kind === 'buy') return drawBuy(id);
   drawFolder(id);
 }
 

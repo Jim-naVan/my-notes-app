@@ -31,9 +31,17 @@ function checksOn(folders, id) {
   return false;
 }
 const checkedIn = n => n.photos.filter(p => n.checked?.includes(p));
-function toBuy(folders, notes, id) { // notes with checked pictures in a folder and the folders inside it
+// Typed items: every line of a note is one, and its check is kept by its text.
+const itemsIn = n => [...new Set(lines(n))];
+const checkedLinesIn = n => itemsIn(n).filter(l => n.checkedLines?.includes(l));
+const buyTotal = n => checkedIn(n).length + checkedLinesIn(n).length;
+const withCheck = (n, line, key, on) => { // the changed part of the note, for a typed line or a picture
+  const rest = (line ? checkedLinesIn(n) : checkedIn(n)).filter(x => x !== key), next = on ? [...rest, key] : rest;
+  return line ? { checkedLines: next } : { checked: next };
+};
+function toBuy(folders, notes, id) { // notes with checked items in a folder and the folders inside it
   const ids = new Set(withDescendants(folders, id).filter(x => checksOn(folders, x)));
-  return notes.filter(n => live(n) && ids.has(n.folder) && checkedIn(n).length);
+  return notes.filter(n => live(n) && ids.has(n.folder) && buyTotal(n));
 }
 const isEmpty = n => !n.title.trim() && !n.text.trim() && !n.photos.length;
 const lines = n => n.text.split('\n').map(l => l.trim()).filter(Boolean);
@@ -58,11 +66,11 @@ function readBackup(text) {
     && d.notes.every(n => str(n.id) && str(n.title) && str(n.text) && known(n.folder) && time(n.created) && time(n.updated) && (n.deleted == null || time(n.deleted)) && Array.isArray(n.photos) && n.photos.every(str));
   if (!good) throw new Error('That backup is damaged, so nothing was changed.');
   return { folders: d.folders.map(({ id, name, parent, color, checks }) => ({ id, name, parent, ...(typeof checks === 'boolean' ? { checks } : {}), ...(knownColor(color) ? { color } : {}) })), pictures: d.pictures || {},
-    notes: d.notes.map(({ id, folder, title, text, created, updated, deleted, pinned, photos, checked }) => ({ id, folder, title, text, created, updated, deleted: deleted || 0, pinned: !!pinned, photos, ...(Array.isArray(checked) ? { checked: checked.filter(c => photos.includes(c)) } : {}) })) };
+    notes: d.notes.map(({ id, folder, title, text, created, updated, deleted, pinned, photos, checked, checkedLines }) => ({ id, folder, title, text, created, updated, deleted: deleted || 0, pinned: !!pinned, photos, ...(Array.isArray(checked) ? { checked: checked.filter(c => photos.includes(c)) } : {}), ...(Array.isArray(checkedLines) ? { checkedLines: checkedLines.filter(str) } : {}) })) };
 }
 // Restoring adds what is missing and keeps whichever copy of a note was changed last. It never removes a note.
 function merge(folders, notes, backup) {
   const haveF = new Set(folders.map(f => f.id)), haveN = new Map(notes.map(n => [n.id, n]));
   return { folders: backup.folders.filter(f => !haveF.has(f.id)), added: backup.notes.filter(n => !haveN.has(n.id)), updated: backup.notes.filter(n => haveN.has(n.id) && n.updated > haveN.get(n.id).updated) };
 }
-if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, toBuy };
+if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, itemsIn, checkedLinesIn, buyTotal, withCheck, toBuy };
