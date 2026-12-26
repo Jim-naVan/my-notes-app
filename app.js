@@ -47,16 +47,16 @@ function colorPicker(chosen) {
   show();
   return { node: el('div', {}, label, plain, el('p', { className: 'muted', textContent: 'Neon' }), neon), get value() { return chosen; } };
 }
-function nameForm(title, value, color, done) {
+function nameForm(title, value, color, done, about) {
   const colors = colorPicker(color);
   const input = el('input', { value, maxLength: 80, placeholder: 'For example, Recipes', autocomplete: 'off' }), error = el('p', { className: 'error', role: 'alert' }), ok = el('button', { textContent: 'Save', className: 'primary' });
-  const form = el('form', { noValidate: true }, el('h2', { textContent: title }), el('label', {}, 'Name', input), colors.node, error, el('div', { className: 'row' }, button('Cancel', () => $('dialog').close()), ok));
+  const form = el('form', { noValidate: true }, el('h2', { textContent: title }), about && el('p', { className: 'muted', textContent: about }), el('label', {}, 'Name', input), colors.node, error, el('div', { className: 'row' }, button('Cancel', () => $('dialog').close()), ok));
   form.onsubmit = async e => {
     e.preventDefault();
     if (ok.disabled) return;
     if (!input.value.trim()) { error.textContent = 'Enter a name.'; return; }
     ok.disabled = true; const saved = await done(input.value.trim(), colors.value); ok.disabled = false;
-    if (saved) { $('dialog').close(); draw(); } else error.textContent = 'That could not be saved.';
+    if (saved) { $('dialog').close(); draw(); } else error.textContent = saved === null ? '' : 'That could not be saved.';
   };
   showDialog(form); if (!value) input.focus();
 }
@@ -65,6 +65,23 @@ function chooseFolder(title, current, skip, done) {
   showDialog(el('h2', { textContent: title }), el('div', {}, pick(null, 'All notes (top level)', 0), ...tree(folders, skip).map(({ folder, depth }) => pick(folder.id, folder.name, depth + 1))), closeRow());
 }
 const newFolder = parent => nameForm(parent ? `New folder in ${folderOf(parent).name}` : 'New folder', '', colorOf(folderOf(parent)), (name, color) => save({ folders: [{ id: newId(), name, parent, color }] }));
+// Ready-made folders for the main screen. Their features are stored with the folder, so it can be renamed.
+const READY = [
+  { name: 'Expenses', on: { expenses: true }, about: 'Records with a date, item, amount, notes and pictures, folders for each type of expense, and weekly, monthly and yearly totals.' },
+  { name: 'Gifts', on: { gifts: true }, about: 'Records with a date, name, cash amount or gift item, notes and pictures.' },
+  { name: 'Food Shopping List', on: { checks: true }, notes: ['Vegetables', 'Fruits', 'Meat/Seafood', 'Seasonings', 'Herbs for Soup', 'Snacks', 'Others'], about: 'Pictures and typed items you can check off, Today’s Shopping List, and a note for each category: vegetables, fruits, meat/seafood, seasonings, herbs for soup, snacks and others.' }];
+function readyFolder({ name: start, on, notes: titles = [], about }) {
+  nameForm(`New ${start} folder`, start, COLORS[0], (name, color) => {
+    if (folders.some(f => !f.parent && plain(f.name).trim() === plain(name)) && !confirm(`You already have a folder called ${name}. Make another one?`)) return null;
+    const id = newId(), now = Date.now(); // the times keep the notes in this order
+    return save({ folders: [{ id, name, parent: null, color, ...on }], notes: titles.map((title, i) => ({ id: newId(), folder: id, title, text: '', created: now - i, updated: now - i, deleted: 0, pinned: false, photos: [] })) });
+  }, about);
+}
+function folderMenu() {
+  const menu = el('select', { className: 'menu', ariaLabel: 'New folder', onchange: () => { const pick = menu.value; menu.value = ''; if (pick === 'own') newFolder(null); else if (pick) readyFolder(READY[pick]); } },
+    el('option', { value: '', textContent: 'New folder', disabled: true, hidden: true }), ...READY.map((x, i) => el('option', { value: i, textContent: x.name })), el('option', { value: 'own', textContent: 'My own folder…' }));
+  menu.value = ''; return menu;
+}
 function folderOptions(f) {
   showDialog(el('h2', { textContent: f.name }), el('div', { className: 'stack' },
     button('Rename or change color', () => nameForm('Name and color', f.name, colorOf(f), (name, color) => save({ folders: [{ ...f, name, color }] }))),
@@ -210,7 +227,7 @@ function drawFolder(id) {
   const up = f && el('nav', { className: 'crumbs', ariaLabel: 'Folder path' }, ...[null, ...pathTo(folders, id).slice(0, -1)].flatMap((x, i) => [i ? '›' : '', button(x ? x.name : '‹ All notes', () => goUp(toFolder(x && x.id)))]));
   const gone = notes.filter(n => n.deleted), buying = buyCount(id);
   $('view').replaceChildren(...[up, el('h1', {}, f && folderIcon(f), f ? f.name : 'My Notes'), find,
-    spending ? button('Add expense', () => addExpense(id), 'primary wide') : gifting && button('Add gift', () => newNote(id, 'gift'), 'primary wide'), el('div', { className: 'row' }, button('New note', () => newNote(id), listing ? '' : 'primary'), button(spending ? 'New expense type' : f ? 'New sub-folder' : 'New folder', () => newFolder(id))),
+    spending ? button('Add expense', () => addExpense(id), 'primary wide') : gifting && button('Add gift', () => newNote(id, 'gift'), 'primary wide'), el('div', { className: 'row' }, button('New note', () => newNote(id), listing ? '' : 'primary'), f ? button(spending ? 'New expense type' : 'New sub-folder', () => newFolder(id)) : folderMenu()),
     (buying > 0 || checksOn(folders, id)) && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go(toToday(id)) }, icon(BAG), el('span', {}, el('b', { textContent: TODAY }), buying ? buyText(buying) : el('small', { textContent: 'Nothing checked yet' })))),
     spending && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item total', onclick: () => go(toSummary(id)) }, icon(CHART), el('span', {}, el('b', { textContent: 'Summary' }), el('small', { textContent: `${money(spentNow(id, 'week'))} this week · ${money(spentNow(id, 'month'))} this month` })))), ...(spending ? [list, table] : [table, list]),
     f && el('div', { className: 'row' }, button('Folder name, color, move or delete', () => folderOptions(f))),
