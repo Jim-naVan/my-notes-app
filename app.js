@@ -70,6 +70,7 @@ function folderOptions(f) {
     button('Rename or change color', () => nameForm('Name and color', f.name, colorOf(f), (name, color) => save({ folders: [{ ...f, name, color }] }))),
     button('Move to another folder', () => chooseFolder(`Move ${f.name} to`, f.parent, f.id, async id => { const ok = await save({ folders: [{ ...f, parent: id }] }); draw(); return ok; })),
     button(`Turn ${checksOn(folders, f.id) ? 'off' : 'on'} shopping checks`, async () => { if (await save({ folders: [{ ...f, checks: !checksOn(folders, f.id) }] })) { $('dialog').close(); draw(); } }),
+    button(giftsOn(folders, f.id) ? 'Turn off gift list' : 'Make this a gift list', async () => { if (await save({ folders: [{ ...f, gifts: !giftsOn(folders, f.id) }] })) { $('dialog').close(); draw(); } }),
     button('Delete folder', () => deleteFolder(f), 'danger')), closeRow());
 }
 async function deleteFolder(f) {
@@ -89,6 +90,17 @@ function noteRow(n, sub, onclick = () => go(`#/n/${n.id}`)) {
   const text = snippet(n), img = n.photos.length ? el('img', { alt: '' }) : null;
   if (img) thumbURL(n.photos[0]).then(u => { if (u) img.src = u; });
   return el('button', { type: 'button', className: 'item', onclick }, n.pinned && !n.deleted && icon(PIN), el('span', {}, el('b', { textContent: titleOf(n) }), text && el('small', { textContent: text }), el('small', { textContent: sub || when(n.updated) }), !n.deleted && checksOn(folders, n.folder) && buyText(buyTotal(n))), img);
+}
+// A folder's gifts as a table, newest first. Tapping a row opens that gift.
+const dayText = d => d ? new Date(`${d}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'No date';
+function giftTable(list) {
+  const row = n => {
+    const pic = n.photos.length > 0 && el('img', { alt: plural(n.photos.length, 'picture') }), open = () => go(`#/n/${n.id}`);
+    if (pic) thumbURL(n.photos[0]).then(u => { if (u) pic.src = u; });
+    return el('tr', { onclick: open }, el('td', { textContent: dayText(n.gift.date) }), el('td', {}, el('button', { type: 'button', textContent: n.title.trim() || 'No name', ariaLabel: `Open ${titleOf(n)}, ${dayText(n.gift.date)}`, onclick: e => { e.stopPropagation(); open(); } })),
+      el('td', { textContent: giftWhat(n) || '–' }), el('td', {}, el('div', { className: 'giftnote', textContent: n.text.trim() }), pic, n.photos.length > 1 && el('small', { textContent: ` +${n.photos.length - 1}` })));
+  };
+  return el('table', { className: 'gifts' }, el('thead', {}, el('tr', {}, ...['Date', 'Name', 'Cash or gift', 'Notes'].map(t => el('th', { scope: 'col', textContent: t })))), el('tbody', {}, ...list.map(row)));
 }
 const pathText = id => ['All notes', ...pathTo(folders, id).map(f => f.name)].join(' › ');
 
@@ -143,26 +155,26 @@ function drawBuy(id) {
 }
 
 function drawFolder(id) {
-  const f = folderOf(id), list = el('div', { className: 'card' });
+  const f = folderOf(id), list = el('div', { className: 'card' }), gifting = giftsOn(folders, id), gifts = gifting ? giftsIn(notes, id) : [], table = gifting && el('div', { className: 'card' }, gifts.length ? giftTable(gifts) : el('p', { className: 'empty', textContent: 'No gifts yet. Tap Add gift to record one.' }));
   const fill = () => {
-    let rows;
+    let rows; if (table) table.hidden = !!query.trim();
     if (query.trim()) {
       const r = search(folders, notes, query);
-      rows = [...r.folders.map(x => folderRow(x, pathText(x.parent))), ...r.notes.map(n => noteRow(n, `${pathText(n.folder)} · ${when(n.updated)}`))];
+      rows = [...r.folders.map(x => folderRow(x, pathText(x.parent))), ...r.notes.map(n => noteRow(n, `${pathText(n.folder)} · ${n.gift ? dayText(n.gift.date) : when(n.updated)}`))];
       if (!rows.length) rows = [el('p', { className: 'empty', textContent: 'Nothing found.' })];
     } else {
-      rows = [...subfolders(folders, id).map(x => folderRow(x)), ...notesIn(notes, id).map(n => noteRow(n))];
-      if (!rows.length) rows = [el('p', { className: 'empty', textContent: f ? 'This folder is empty.' : 'No notes yet. Tap New note to write one, or New folder to get organized.' })];
+      rows = [...subfolders(folders, id).map(x => folderRow(x)), ...notesIn(notes, id).filter(n => !gifts.includes(n)).map(n => noteRow(n, n.gift && dayText(n.gift.date)))];
+      if (!rows.length && !gifting) rows = [el('p', { className: 'empty', textContent: f ? 'This folder is empty.' : 'No notes yet. Tap New note to write one, or New folder to get organized.' })];
     }
-    list.replaceChildren(...rows);
+    list.hidden = !rows.length; list.replaceChildren(...rows);
   };
   const find = el('input', { type: 'search', className: 'search', placeholder: 'Search all notes', ariaLabel: 'Search all notes', value: query, autocomplete: 'off', oninput: () => { query = find.value; fill(); } });
   fill();
   const up = f && el('nav', { className: 'crumbs', ariaLabel: 'Folder path' }, ...[null, ...pathTo(folders, id).slice(0, -1)].flatMap((x, i) => [i ? '›' : '', button(x ? x.name : '‹ All notes', () => goUp(toFolder(x && x.id)))]));
   const gone = notes.filter(n => n.deleted), buying = buyCount(id);
   $('view').replaceChildren(...[up, el('h1', {}, f && folderIcon(f), f ? f.name : 'My Notes'), find,
-    el('div', { className: 'row' }, button('New note', () => newNote(id), 'primary'), button(f ? 'New sub-folder' : 'New folder', () => newFolder(id))),
-    (buying > 0 || checksOn(folders, id)) && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go(toToday(id)) }, icon(BAG), el('span', {}, el('b', { textContent: TODAY }), buying ? buyText(buying) : el('small', { textContent: 'Nothing checked yet' })))), list,
+    gifting && button('Add gift', () => newNote(id, true), 'primary wide'), el('div', { className: 'row' }, button('New note', () => newNote(id), gifting ? '' : 'primary'), button(f ? 'New sub-folder' : 'New folder', () => newFolder(id))),
+    (buying > 0 || checksOn(folders, id)) && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go(toToday(id)) }, icon(BAG), el('span', {}, el('b', { textContent: TODAY }), buying ? buyText(buying) : el('small', { textContent: 'Nothing checked yet' })))), table, list,
     f && el('div', { className: 'row' }, button('Folder name, color, move or delete', () => folderOptions(f))),
     !f && gone.length > 0 && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go('#/trash') }, icon(BIN), el('span', {}, el('b', { textContent: 'Recently deleted' })), el('span', { className: 'count', textContent: gone.length }))),
     !f && el('section', { className: 'card pad' }, el('h2', { textContent: 'Backup' }), el('p', { className: 'muted', textContent: 'Your notes and pictures are stored only on this device. Deleting the app deletes them, so save a backup now and then. Restoring adds to what’s here.' }),
@@ -179,8 +191,9 @@ function drawTrash() {
     ...(gone.length ? [button('Delete all forever', async () => { if (confirm(`Delete ${plural(gone.length, 'note')} forever?`) && await drop(gone)) draw(); }, 'danger')] : []));
 }
 
-function newNote(folder) {
-  const now = Date.now(), n = { id: newId(), folder, title: '', text: '', created: now, updated: now, deleted: 0, pinned: false, photos: [] };
+function newNote(folder, gift) {
+  const now = Date.now(), d = new Date(), today = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-');
+  const n = { id: newId(), folder, title: '', text: '', created: now, updated: now, deleted: 0, pinned: false, photos: [], ...(gift ? { gift: { date: today, what: '' } } : {}) };
   notes.push(n); go(`#/n/${n.id}`); // stored as soon as something is typed; dropped again if left empty
 }
 // Typing is saved after a short pause, and at once when leaving the note or the app.
@@ -241,12 +254,13 @@ function drawNote(id) {
   if (!stored || stored.deleted) return location.replace(home);
   const note = { ...stored, photos: [...stored.photos] }, state = el('span', { className: 'state', role: 'status', textContent: isEmpty(note) ? '' : `Edited ${when(note.updated)}` });
   const e = editing = { note, state, dirty: false, timer: 0, saving: null, adding: null };
-  const title = el('input', { value: note.title, placeholder: 'Title', maxLength: 200, ariaLabel: 'Title', autocomplete: 'off', oninput: () => { touched({ title: title.value }); showVeg(); } });
-  const text = el('textarea', { value: note.text, placeholder: 'Write anything…', ariaLabel: 'Note', oninput: () => { grow(); touched({ text: text.value }); type.hidden = !checksOn(folders, note.folder) || !itemsIn(note).length; } });
+  const title = el('input', { value: note.title, placeholder: stored.gift ? 'Who is it from or for?' : 'Title', maxLength: 200, ariaLabel: stored.gift ? 'Name' : 'Title', autocomplete: 'off', oninput: () => { touched({ title: title.value }); showVeg(); } });
+  const text = el('textarea', { value: note.text, placeholder: stored.gift ? 'Occasion, thank-you sent…' : 'Write anything…', ariaLabel: stored.gift ? 'Notes' : 'Note', oninput: () => { grow(); touched({ text: text.value }); type.hidden = !checking() || !itemsIn(note).length; } });
   title.onkeydown = k => { if (k.key === 'Enter' && !k.isComposing) { k.preventDefault(); if (!text.hidden) text.focus(); } };
   const grow = () => { const y = scrollY; text.style.height = 'auto'; text.style.height = `${text.scrollHeight}px`; if (scrollY !== y) scrollTo(0, y); };
+  const checking = () => !note.gift && checksOn(folders, note.folder);
   const pics = el('div'), showPics = () => {
-    const checks = checksOn(folders, note.folder); pics.className = checks ? 'pics checks' : 'pics';
+    const checks = checking(); pics.className = checks ? 'pics checks' : 'pics';
     pics.replaceChildren(...note.photos.map((p, i) => {
       const view = pictureButton(p, i, () => viewPhoto(p, async gone => {
         touched(withoutPhoto(note, gone)); await flush(); await save({ dropPhotos: [gone] }); showPics();
@@ -260,7 +274,7 @@ function drawNote(id) {
   let typing = !itemsIn(note).length;
   const items = el('div', { className: 'lines' }), type = button('', () => { typing = !typing; showText(); if (typing) { grow(); text.focus(); } });
   const showText = () => {
-    const checks = checksOn(folders, note.folder), some = itemsIn(note).length > 0, listed = checks && some && !typing;
+    const checks = checking(), some = itemsIn(note).length > 0, listed = checks && some && !typing;
     text.hidden = listed; items.hidden = !listed; type.hidden = !checks || !some; type.textContent = listed ? 'Edit typed items' : 'Show as items to check';
     items.replaceChildren(...(listed ? itemsIn(note).map(l => buyLine(l, checkedLinesIn(note).includes(l), setCheck(true, l))) : []));
   };
@@ -285,23 +299,26 @@ function drawNote(id) {
   inputs.forEach(i => { i.onchange = () => { const files = [...i.files]; i.value = ''; if (files.length) e.adding = add(files); }; });
   // Ready-made pictures with names, offered in shopping notes about vegetables.
   const veg = button('Add Asian vegetables with pictures', () => chooseVegetables(note.photos.map(p => nameOf(note, p)), (files, names) => { e.adding = add(files, names); }), 'wide');
-  const showVeg = () => { veg.hidden = !(checksOn(folders, note.folder) && /veg|produce|greens/i.test(note.title)); };
+  const showVeg = () => { veg.hidden = !(checking() && /veg|produce|greens/i.test(note.title)); };
   showVeg();
-  const where = el('button', { type: 'button', textContent: `Folder: ${folderOf(note.folder)?.name || 'All notes'}`, onclick: () => chooseFolder('Move note to', note.folder, null, async to => {
+  const where = el('button', { type: 'button', textContent: `Folder: ${folderOf(note.folder)?.name || 'All notes'}`, onclick: () => chooseFolder(note.gift ? 'Move gift to' : 'Move note to', note.folder, null, async to => {
     note.folder = to; e.dirty = true; const ok = await flush(); where.textContent = `Folder: ${folderOf(to)?.name || 'All notes'}`; showPics(); showText(); showVeg(); grow(); return ok;
   }) });
   const pin = button(note.pinned ? 'Unpin' : 'Pin to top', async () => { note.pinned = !note.pinned; e.dirty = true; await flush(); pin.textContent = note.pinned ? 'Unpin' : 'Pin to top'; });
-  $('view').replaceChildren(el('div', { className: 'top' }, button('‹ Back', () => goUp(previous?.startsWith('#/buy') ? previous : toFolder(folderOf(note.folder) ? note.folder : null))), state),
-    el('div', { className: 'editor' }, title, text, items, type, pics), ...inputs, veg,
-    el('div', { className: 'row' }, snap, choose), el('div', { className: 'row' }, where, pin),
-    el('div', { className: 'row' }, button('Delete note', async () => {
+  const back = () => goUp(previous?.startsWith('#/buy') ? previous : toFolder(folderOf(note.folder) ? note.folder : null));
+  const giftField = (name, value, props) => { const i = el('input', { ...props, value, autocomplete: 'off', oninput: () => touched({ gift: { ...note.gift, [name]: i.value } }) }); return i; };
+  const editor = note.gift ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', giftField('date', note.gift.date, { type: 'date' })), el('label', {}, 'Name', title),
+    el('label', {}, 'Cash Amount or Gift Item', giftField('what', note.gift.what, { maxLength: 200, placeholder: '100, or Coffee maker' })), el('label', {}, 'Notes', text), pics) : el('div', { className: 'editor' }, title, text, items, type, pics);
+  $('view').replaceChildren(...[el('div', { className: 'top' }, button('‹ Back', back), state), editor, ...inputs, veg,
+    el('div', { className: 'row' }, snap, choose), note.gift && button('Done', back, 'primary wide'), el('div', { className: 'row' }, where, !note.gift && pin),
+    el('div', { className: 'row' }, button(note.gift ? 'Delete gift' : 'Delete note', async () => {
       if (isEmpty(note)) return goUp(toFolder(note.folder));
-      if (!confirm(`Delete this note? You can get it back from Recently deleted for ${TRASH_DAYS} days.`)) return;
+      if (!confirm(`Delete this ${note.gift ? 'gift' : 'note'}? You can get it back from Recently deleted for ${TRASH_DAYS} days.`)) return;
       note.deleted = Date.now(); e.dirty = true;
       if (await flush()) goUp(toFolder(note.folder)); else note.deleted = 0;
-    }, 'danger')));
+    }, 'danger'))].filter(Boolean));
   grow();
-  if (isEmpty(note)) text.focus();
+  if (isEmpty(note)) (note.gift ? title : text).focus();
 }
 // Full-size pictures, one per page of a strip that is swiped sideways. It follows the pictures on the screen behind it,
 // including their names and check boxes. Only the picture in view and its neighbors are loaded.
