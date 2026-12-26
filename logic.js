@@ -24,6 +24,7 @@ const notesIn = (notes, id) => notes.filter(n => live(n) && n.folder === id).sor
 function countIn(folders, notes, id) { const ids = new Set(withDescendants(folders, id)); return notes.filter(n => live(n) && ids.has(n.folder)).length; }
 // Shopping checks: pictures can be marked "Buy". A folder's own setting wins, then its name, then the folder it is in.
 function checksOn(folders, id) {
+  if (expensesOn(folders, id)) return folders.find(f => f.id === id).checks === true; // "Groceries" can be a type of expense
   for (const f of pathTo(folders, id).reverse()) {
     if (typeof f.checks === 'boolean') return f.checks;
     if (/\b(shopping|grocer(y|ies))\b/i.test(f.name)) return true;
@@ -32,13 +33,54 @@ function checksOn(folders, id) {
 }
 // Gift lists: an entry is a note with "gift" { date, what }; its title is the person's name and its text the notes.
 function giftsOn(folders, id) {
+  if (expensesOn(folders, id)) return false; // "Gifts" can be a type of expense
   for (const f of pathTo(folders, id).reverse()) {
     if (typeof f.gifts === 'boolean') return f.gifts;
     if (/\bgifts?\b/i.test(f.name)) return true;
   }
   return false;
 }
-const giftsIn = (notes, id) => notes.filter(n => live(n) && n.gift && n.folder === id).sort((a, b) => b.gift.date.localeCompare(a.gift.date) || b.created - a.created); // newest first, without a date last
+// Expense lists: an entry is a note with "expense" { date, amount }; its title is the item. Folders inside are the types of expense.
+function expensesOn(folders, id) {
+  for (const f of pathTo(folders, id).reverse()) {
+    if (typeof f.expenses === 'boolean') return f.expenses;
+    if (/\bexpenses?\b/i.test(f.name)) return true;
+  }
+  return false;
+}
+const recordOf = n => n.gift || n.expense;
+const recordsIn = (notes, id, kind) => notes.filter(n => live(n) && n[kind] && n.folder === id).sort((a, b) => b[kind].date.localeCompare(a[kind].date) || b.created - a.created); // newest first, without a date last
+const giftsIn = (notes, id) => recordsIn(notes, id, 'gift');
+function toCents(text) { // "1,234.5", "$12" or "12,50"; null if it isn't an amount
+  let t = text.replace(/[$\s]/g, '');
+  if (/^-?\d+,\d{1,2}$/.test(t)) t = t.replace(',', '.');
+  const m = /^(-?)(\d+|\d{1,3}(?:,\d{3})+)?(?:\.(\d{0,2}))?$/.exec(t);
+  if (!m || !(m[2] || m[3])) return null;
+  const c = Number((m[2] || '0').replace(/,/g, '')) * 100 + Number((m[3] || '').padEnd(2, '0'));
+  return Number.isSafeInteger(c) ? (m[1] && c ? -c : c) : null;
+}
+const money = cents => `${cents < 0 ? '-' : ''}$${String(Math.floor(Math.abs(cents) / 100)).replace(/\B(?=(\d{3})+$)/g, ',')}.${String(Math.abs(cents) % 100).padStart(2, '0')}`;
+const amountText = n => { const c = toCents(n.expense.amount); return c === null ? n.expense.amount.trim() : money(c); };
+const isoDay = d => [String(d.getFullYear()).padStart(4, '0'), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+function periodOf(day, by) { // the first day of the week (Sunday), month or year
+  if (by === 'year') return `${day.slice(0, 4)}-01-01`;
+  if (by === 'month') return `${day.slice(0, 7)}-01`;
+  const d = new Date(`${day}T12:00`); d.setDate(d.getDate() - d.getDay()); return isoDay(d);
+}
+// Totals of a folder and the folders inside it: newest period first, each split by type (the folders directly inside).
+function summary(folders, notes, id, by) {
+  const typeOf = new Map([[id, id]]), periods = new Map(); let skipped = 0;
+  for (const f of folders.filter(f => f.parent === id)) for (const x of withDescendants(folders, f.id)) typeOf.set(x, f.id);
+  for (const n of notes) {
+    if (!live(n) || !n.expense || !typeOf.has(n.folder)) continue;
+    const cents = toCents(n.expense.amount);
+    if (cents === null || !n.expense.date) { skipped++; continue; }
+    const start = periodOf(n.expense.date, by), type = typeOf.get(n.folder);
+    if (!periods.has(start)) periods.set(start, { start, total: 0, count: 0, types: new Map() });
+    const p = periods.get(start); p.total += cents; p.count++; p.types.set(type, (p.types.get(type) || 0) + cents);
+  }
+  return { skipped, periods: [...periods.values()].sort((a, b) => b.start.localeCompare(a.start)).map(p => ({ ...p, types: [...p.types].map(([folder, total]) => ({ folder, total })).sort((a, b) => b.total - a.total) })) };
+}
 function giftWhat(n) { // a plain number is a cash amount: 1000 is shown as $1,000
   const t = n.gift.what.trim(), m = /^\$?\s*(\d+|\d{1,3}(?:,\d{3})+)(\.\d{1,2})?$/.exec(t);
   return m ? `$${m[1].replace(/,/g, '').replace(/\B(?=(\d{3})+$)/g, ',')}${m[2] ? m[2].padEnd(3, '0') : ''}` : t;
@@ -59,17 +101,17 @@ function toBuy(folders, notes, id) { // notes with checked items in a folder and
   const ids = new Set(withDescendants(folders, id).filter(x => checksOn(folders, x)));
   return notes.filter(n => live(n) && ids.has(n.folder) && buyTotal(n));
 }
-const isEmpty = n => !n.title.trim() && !n.text.trim() && !n.photos.length && !n.gift?.what.trim();
+const isEmpty = n => !n.title.trim() && !n.text.trim() && !n.photos.length && !n.gift?.what.trim() && !n.expense?.amount.trim();
 const lines = n => n.text.split('\n').map(l => l.trim()).filter(Boolean);
-const titleOf = n => n.title.trim() || (n.gift && giftWhat(n)) || lines(n)[0]?.slice(0, 80) || (n.photos.length ? 'Picture' : n.gift ? 'Gift' : 'New note');
-const snippet = n => (n.gift ? [n.title.trim() && giftWhat(n), ...lines(n)].filter(Boolean) : n.title.trim() ? lines(n) : lines(n).slice(1)).join(' ').slice(0, 140);
+const titleOf = n => n.title.trim() || (n.gift && giftWhat(n)) || (n.expense && amountText(n)) || lines(n)[0]?.slice(0, 80) || (n.photos.length ? 'Picture' : n.gift ? 'Gift' : n.expense ? 'Expense' : 'New note');
+const snippet = n => (recordOf(n) ? [n.title.trim() && (n.gift ? giftWhat(n) : amountText(n)), ...lines(n)].filter(Boolean) : n.title.trim() ? lines(n) : lines(n).slice(1)).join(' ').slice(0, 140);
 const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 // Names that differ only in case, spaces, or an added Chinese name count as the same.
 const nameKey = s => { const t = plain(s).trim(); return t.replace(/[^\p{Script=Latin}\d]+/gu, ' ').trim() || t; };
 function search(folders, notes, query) { // every word must appear somewhere in the note or folder name
   const words = plain(query).split(/\s+/).filter(Boolean), hit = s => { const t = plain(s); return words.every(w => t.includes(w)); };
   if (!words.length) return { folders: [], notes: [] };
-  return { folders: folders.filter(f => hit(f.name)).sort(byName), notes: notes.filter(n => live(n) && hit([n.title, n.text, ...(n.gift ? [n.gift.what, giftWhat(n)] : []), ...n.photos.map(p => nameOf(n, p))].join('\n'))).sort((a, b) => b.updated - a.updated) };
+  return { folders: folders.filter(f => hit(f.name)).sort(byName), notes: notes.filter(n => live(n) && hit([n.title, n.text, ...(n.gift ? [n.gift.what, giftWhat(n)] : []), ...(n.expense ? [n.expense.amount, amountText(n)] : []), ...n.photos.map(p => nameOf(n, p))].join('\n'))).sort((a, b) => b.updated - a.updated) };
 }
 const expired = (notes, now) => notes.filter(n => n.deleted && now - n.deleted > TRASH_DAYS * 864e5);
 
@@ -83,14 +125,15 @@ function readBackup(text) {
     && d.folders.every(f => { const seen = new Set(); for (let x = f; x; x = d.folders.find(y => y.id === x.parent)) { if (seen.has(x.id)) return false; seen.add(x.id); } return true; })
     && d.notes.every(n => str(n.id) && str(n.title) && str(n.text) && known(n.folder) && time(n.created) && time(n.updated) && (n.deleted == null || time(n.deleted)) && Array.isArray(n.photos) && n.photos.every(str));
   if (!good) throw new Error('That backup is damaged, so nothing was changed.');
-  return { folders: d.folders.map(({ id, name, parent, color, checks, gifts }) => ({ id, name, parent, ...(typeof checks === 'boolean' ? { checks } : {}), ...(typeof gifts === 'boolean' ? { gifts } : {}), ...(knownColor(color) ? { color } : {}) })), pictures: d.pictures || {},
-    notes: d.notes.map(({ id, folder, title, text, created, updated, deleted, pinned, photos, checked, checkedLines, names, gift }) => ({ id, folder, title, text, created, updated, deleted: deleted || 0, pinned: !!pinned, photos, ...(Array.isArray(checked) ? { checked: checked.filter(c => photos.includes(c)) } : {}), ...(Array.isArray(checkedLines) ? { checkedLines: checkedLines.filter(str) } : {}),
+  return { folders: d.folders.map(({ id, name, parent, color, checks, gifts, expenses }) => ({ id, name, parent, ...(typeof checks === 'boolean' ? { checks } : {}), ...(typeof gifts === 'boolean' ? { gifts } : {}), ...(typeof expenses === 'boolean' ? { expenses } : {}), ...(knownColor(color) ? { color } : {}) })), pictures: d.pictures || {},
+    notes: d.notes.map(({ id, folder, title, text, created, updated, deleted, pinned, photos, checked, checkedLines, names, gift, expense }) => ({ id, folder, title, text, created, updated, deleted: deleted || 0, pinned: !!pinned, photos, ...(Array.isArray(checked) ? { checked: checked.filter(c => photos.includes(c)) } : {}), ...(Array.isArray(checkedLines) ? { checkedLines: checkedLines.filter(str) } : {}),
       ...(names && typeof names === 'object' ? { names: Object.fromEntries(Object.entries(names).filter(([p, v]) => photos.includes(p) && str(v))) } : {}),
-      ...(gift && typeof gift === 'object' ? { gift: { date: /^\d{4}-\d\d-\d\d$/.test(gift.date) ? gift.date : '', what: str(gift.what) ? gift.what : '' } } : {}) })) };
+      ...(gift && typeof gift === 'object' ? { gift: { date: /^\d{4}-\d\d-\d\d$/.test(gift.date) ? gift.date : '', what: str(gift.what) ? gift.what : '' } } : {}),
+      ...(expense && typeof expense === 'object' ? { expense: { date: /^\d{4}-\d\d-\d\d$/.test(expense.date) ? expense.date : '', amount: str(expense.amount) ? expense.amount : '' } } : {}) })) };
 }
 // Restoring adds what is missing and keeps whichever copy of a note was changed last. It never removes a note.
 function merge(folders, notes, backup) {
   const haveF = new Set(folders.map(f => f.id)), haveN = new Map(notes.map(n => [n.id, n]));
   return { folders: backup.folders.filter(f => !haveF.has(f.id)), added: backup.notes.filter(n => !haveN.has(n.id)), updated: backup.notes.filter(n => haveN.has(n.id) && n.updated > haveN.get(n.id).updated) };
 }
-if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, itemsIn, checkedLinesIn, buyTotal, withCheck, nameOf, withoutPhoto, toBuy, giftsOn, giftsIn, giftWhat, nameKey };
+if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, itemsIn, checkedLinesIn, buyTotal, withCheck, nameOf, withoutPhoto, toBuy, giftsOn, giftsIn, giftWhat, nameKey, expensesOn, recordsIn, toCents, money, amountText, periodOf, summary };

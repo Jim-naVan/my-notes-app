@@ -11,7 +11,7 @@ function el(tag, props = {}, ...kids) {
 }
 const button = (text, onclick, className = '') => el('button', { type: 'button', textContent: text, onclick, className });
 const icon = path => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${path}</svg>`; return t.content.firstChild; };
-const FOLDER = '<path d="M3 6.5a1.5 1.5 0 0 1 1.5-1.5H9l2 2.5h8.500a1.500 1.500 0 0 1 1.500 1.500V18a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18z"/>', PIN = '<path d="M9 3h6l-1 6 3 3v2H7v-2l3-3zM12 14v7"/>', BIN = '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>';
+const FOLDER = '<path d="M3 6.5a1.5 1.5 0 0 1 1.5-1.5H9l2 2.5h8.500a1.500 1.500 0 0 1 1.500 1.500V18a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18z"/>', PIN = '<path d="M9 3h6l-1 6 3 3v2H7v-2l3-3zM12 14v7"/>', CHART = '<path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/>', BIN = '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>';
 function problem(t) { $('problem').textContent = t; $('problem').hidden = !t; }
 function when(ms) {
   const d = new Date(ms), now = new Date();
@@ -70,7 +70,8 @@ function folderOptions(f) {
     button('Rename or change color', () => nameForm('Name and color', f.name, colorOf(f), (name, color) => save({ folders: [{ ...f, name, color }] }))),
     button('Move to another folder', () => chooseFolder(`Move ${f.name} to`, f.parent, f.id, async id => { const ok = await save({ folders: [{ ...f, parent: id }] }); draw(); return ok; })),
     button(`Turn ${checksOn(folders, f.id) ? 'off' : 'on'} shopping checks`, async () => { if (await save({ folders: [{ ...f, checks: !checksOn(folders, f.id) }] })) { $('dialog').close(); draw(); } }),
-    button(giftsOn(folders, f.id) ? 'Turn off gift list' : 'Make this a gift list', async () => { if (await save({ folders: [{ ...f, gifts: !giftsOn(folders, f.id) }] })) { $('dialog').close(); draw(); } }),
+    button(giftsOn(folders, f.id) ? 'Turn off gift list' : 'Make this a gift list', async () => { const on = !giftsOn(folders, f.id); if (await save({ folders: [{ ...f, gifts: on, ...(on ? { expenses: false } : {}) }] })) { $('dialog').close(); draw(); } }),
+    button(expensesOn(folders, f.id) ? 'Turn off expense list' : 'Make this an expense list', async () => { if (await save({ folders: [{ ...f, expenses: !expensesOn(folders, f.id) }] })) { $('dialog').close(); draw(); } }),
     button('Delete folder', () => deleteFolder(f), 'danger')), closeRow());
 }
 async function deleteFolder(f) {
@@ -91,16 +92,51 @@ function noteRow(n, sub, onclick = () => go(`#/n/${n.id}`)) {
   if (img) thumbURL(n.photos[0]).then(u => { if (u) img.src = u; });
   return el('button', { type: 'button', className: 'item', onclick }, n.pinned && !n.deleted && icon(PIN), el('span', {}, el('b', { textContent: titleOf(n) }), text && el('small', { textContent: text }), el('small', { textContent: sub || when(n.updated) }), !n.deleted && checksOn(folders, n.folder) && buyText(buyTotal(n))), img);
 }
-// A folder's gifts as a table, newest first. Tapping a row opens that gift.
+// A folder's gifts or expenses as a table, newest first. Tapping a row opens that entry.
 const dayText = d => d ? new Date(`${d}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'No date';
-function giftTable(list) {
+function recordTable(list, expenses) {
   const row = n => {
     const pic = n.photos.length > 0 && el('img', { alt: plural(n.photos.length, 'picture') }), open = () => go(`#/n/${n.id}`);
     if (pic) thumbURL(n.photos[0]).then(u => { if (u) pic.src = u; });
-    return el('tr', { onclick: open }, el('td', { textContent: dayText(n.gift.date) }), el('td', {}, el('button', { type: 'button', textContent: n.title.trim() || 'No name', ariaLabel: `Open ${titleOf(n)}, ${dayText(n.gift.date)}`, onclick: e => { e.stopPropagation(); open(); } })),
-      el('td', { textContent: giftWhat(n) || '–' }), el('td', {}, el('div', { className: 'giftnote', textContent: n.text.trim() }), pic, n.photos.length > 1 && el('small', { textContent: ` +${n.photos.length - 1}` })));
+    return el('tr', { onclick: open }, el('td', { textContent: dayText(recordOf(n).date) }), el('td', {}, el('button', { type: 'button', textContent: n.title.trim() || 'No name', ariaLabel: `Open ${titleOf(n)}, ${dayText(recordOf(n).date)}`, onclick: e => { e.stopPropagation(); open(); } })),
+      el('td', { className: expenses && toCents(n.expense.amount) !== null ? 'amount' : '', textContent: (expenses ? amountText(n) : giftWhat(n)) || '–' }), el('td', {}, el('div', { className: 'giftnote', textContent: n.text.trim() }), pic, n.photos.length > 1 && el('small', { textContent: ` +${n.photos.length - 1}` })));
   };
-  return el('table', { className: 'gifts' }, el('thead', {}, el('tr', {}, ...['Date', 'Name', 'Cash or gift', 'Notes'].map(t => el('th', { scope: 'col', textContent: t })))), el('tbody', {}, ...list.map(row)));
+  return el('table', { className: expenses ? 'gifts spending' : 'gifts' }, el('thead', {}, el('tr', {}, ...(expenses ? ['Date', 'Item', 'Amount', 'Notes'] : ['Date', 'Name', 'Cash or gift', 'Notes']).map(t => el('th', { scope: 'col', textContent: t })))), el('tbody', {}, ...list.map(row)));
+}
+// Expense totals by week, month or year, newest first, for a folder and the folders inside it.
+const toSummary = id => `#/sum/${id}`, PERIODS = [['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Yearly']], PERIODS_SHOWN = 12;
+let summaryBy = 'month';
+const today = () => isoDay(new Date());
+const spentNow = (id, by) => summary(folders, notes, id, by).periods.find(p => p.start === periodOf(today(), by))?.total || 0;
+function periodText(start, by) {
+  const d = new Date(`${start}T12:00`), text = (x, o) => x.toLocaleDateString(undefined, o);
+  if (by === 'year') return start.slice(0, 4);
+  if (by === 'month') return text(d, { month: 'long', year: 'numeric' });
+  const end = new Date(d); end.setDate(d.getDate() + 6);
+  return `${text(d, { month: 'short', day: 'numeric', ...(d.getFullYear() === end.getFullYear() ? {} : { year: 'numeric' }) })} – ${text(end, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+}
+function drawSummary(id) {
+  const f = folderOf(id), box = el('div'), tabs = el('div', { className: 'segments', role: 'group', ariaLabel: 'Summary by' }); let shown = PERIODS_SHOWN;
+  const fill = () => {
+    const by = summaryBy, { periods, skipped } = summary(folders, notes, id, by), current = periodOf(today(), by), typed = folders.some(x => x.parent === id);
+    tabs.replaceChildren(...PERIODS.map(([key, name]) => { const b = button(name, () => { summaryBy = key; shown = PERIODS_SHOWN; fill(); [...tabs.children].find(x => x.textContent === name).focus(); }); b.setAttribute('aria-pressed', key === by); return b; }));
+    box.replaceChildren(...[...periods.slice(0, shown).map(p => el('section', { className: 'card pad sum' },
+      el('h2', {}, el('span', {}, periodText(p.start, by), p.start === current && el('small', { textContent: `This ${by}` })), el('b', { textContent: money(p.total) })),
+      ...(typed ? p.types.map(t => el('button', { type: 'button', className: 'sumrow', onclick: () => t.folder === id ? goUp(toFolder(id)) : go(toFolder(t.folder)) }, el('span', { textContent: t.folder === id ? `${f.name} (no type)` : folderOf(t.folder).name }), el('span', { textContent: money(t.total) }))) : []),
+      el('p', { className: 'muted', textContent: plural(p.count, 'expense') }))),
+    periods.length > shown && button('Show earlier', () => { shown += PERIODS_SHOWN; fill(); }, 'wide'),
+    !periods.length && el('div', { className: 'card' }, el('p', { className: 'empty', textContent: 'No expenses yet. Totals will show up here once you add some.' })),
+    skipped > 0 && el('p', { className: 'muted', textContent: `${plural(skipped, 'expense')} without a date or a correct amount ${skipped === 1 ? 'isn’t' : 'aren’t'} counted.` })].filter(Boolean));
+  };
+  fill();
+  $('view').replaceChildren(el('nav', { className: 'crumbs' }, button(`‹ ${f.name}`, () => goUp(toFolder(id)))), el('h1', { textContent: `${f.name} summary` }), tabs, box);
+}
+// In a folder with types inside, a new expense first asks for its type.
+function addExpense(id) {
+  const types = tree(folders, null, id).filter(({ folder }) => expensesOn(folders, folder.id));
+  if (!types.length) return newNote(id, 'expense');
+  const pick = (to, name, depth) => { const b = button(name, () => { $('dialog').close(); newNote(to, 'expense'); }, 'pick'); b.style.paddingLeft = `${8 + Math.min(depth, 8) * 20}px`; return b; };
+  showDialog(el('h2', { textContent: 'What type of expense?' }), el('div', {}, ...types.map(({ folder, depth }) => pick(folder.id, folder.name, depth)), pick(id, `No type (keep in ${folderOf(id).name})`, 0)), closeRow());
 }
 const pathText = id => ['All notes', ...pathTo(folders, id).map(f => f.name)].join(' › ');
 
@@ -155,16 +191,17 @@ function drawBuy(id) {
 }
 
 function drawFolder(id) {
-  const f = folderOf(id), list = el('div', { className: 'card' }), gifting = giftsOn(folders, id), gifts = gifting ? giftsIn(notes, id) : [], table = gifting && el('div', { className: 'card' }, gifts.length ? giftTable(gifts) : el('p', { className: 'empty', textContent: 'No gifts yet. Tap Add gift to record one.' }));
+  const f = folderOf(id), list = el('div', { className: 'card' }), spending = expensesOn(folders, id), gifting = giftsOn(folders, id), listing = spending || gifting, records = listing ? recordsIn(notes, id, spending ? 'expense' : 'gift') : [];
+  const table = listing && (records.length > 0 || !spending || !subfolders(folders, id).length) && el('div', { className: 'card' }, records.length ? recordTable(records, spending) : el('p', { className: 'empty', textContent: spending ? 'No expenses yet. Tap Add expense to record one.' : 'No gifts yet. Tap Add gift to record one.' }));
   const fill = () => {
     let rows; if (table) table.hidden = !!query.trim();
     if (query.trim()) {
       const r = search(folders, notes, query);
-      rows = [...r.folders.map(x => folderRow(x, pathText(x.parent))), ...r.notes.map(n => noteRow(n, `${pathText(n.folder)} · ${n.gift ? dayText(n.gift.date) : when(n.updated)}`))];
+      rows = [...r.folders.map(x => folderRow(x, pathText(x.parent))), ...r.notes.map(n => noteRow(n, `${pathText(n.folder)} · ${recordOf(n) ? dayText(recordOf(n).date) : when(n.updated)}`))];
       if (!rows.length) rows = [el('p', { className: 'empty', textContent: 'Nothing found.' })];
     } else {
-      rows = [...subfolders(folders, id).map(x => folderRow(x)), ...notesIn(notes, id).filter(n => !gifts.includes(n)).map(n => noteRow(n, n.gift && dayText(n.gift.date)))];
-      if (!rows.length && !gifting) rows = [el('p', { className: 'empty', textContent: f ? 'This folder is empty.' : 'No notes yet. Tap New note to write one, or New folder to get organized.' })];
+      rows = [...subfolders(folders, id).map(x => folderRow(x, expensesOn(folders, x.id) && `${money(spentNow(x.id, 'month'))} this month`)), ...notesIn(notes, id).filter(n => !records.includes(n)).map(n => noteRow(n, recordOf(n) && dayText(recordOf(n).date)))];
+      if (!rows.length && !listing) rows = [el('p', { className: 'empty', textContent: f ? 'This folder is empty.' : 'No notes yet. Tap New note to write one, or New folder to get organized.' })];
     }
     list.hidden = !rows.length; list.replaceChildren(...rows);
   };
@@ -173,8 +210,9 @@ function drawFolder(id) {
   const up = f && el('nav', { className: 'crumbs', ariaLabel: 'Folder path' }, ...[null, ...pathTo(folders, id).slice(0, -1)].flatMap((x, i) => [i ? '›' : '', button(x ? x.name : '‹ All notes', () => goUp(toFolder(x && x.id)))]));
   const gone = notes.filter(n => n.deleted), buying = buyCount(id);
   $('view').replaceChildren(...[up, el('h1', {}, f && folderIcon(f), f ? f.name : 'My Notes'), find,
-    gifting && button('Add gift', () => newNote(id, true), 'primary wide'), el('div', { className: 'row' }, button('New note', () => newNote(id), gifting ? '' : 'primary'), button(f ? 'New sub-folder' : 'New folder', () => newFolder(id))),
-    (buying > 0 || checksOn(folders, id)) && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go(toToday(id)) }, icon(BAG), el('span', {}, el('b', { textContent: TODAY }), buying ? buyText(buying) : el('small', { textContent: 'Nothing checked yet' })))), table, list,
+    spending ? button('Add expense', () => addExpense(id), 'primary wide') : gifting && button('Add gift', () => newNote(id, 'gift'), 'primary wide'), el('div', { className: 'row' }, button('New note', () => newNote(id), listing ? '' : 'primary'), button(spending ? 'New expense type' : f ? 'New sub-folder' : 'New folder', () => newFolder(id))),
+    (buying > 0 || checksOn(folders, id)) && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go(toToday(id)) }, icon(BAG), el('span', {}, el('b', { textContent: TODAY }), buying ? buyText(buying) : el('small', { textContent: 'Nothing checked yet' })))),
+    spending && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item total', onclick: () => go(toSummary(id)) }, icon(CHART), el('span', {}, el('b', { textContent: 'Summary' }), el('small', { textContent: `${money(spentNow(id, 'week'))} this week · ${money(spentNow(id, 'month'))} this month` })))), ...(spending ? [list, table] : [table, list]),
     f && el('div', { className: 'row' }, button('Folder name, color, move or delete', () => folderOptions(f))),
     !f && gone.length > 0 && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go('#/trash') }, icon(BIN), el('span', {}, el('b', { textContent: 'Recently deleted' })), el('span', { className: 'count', textContent: gone.length }))),
     !f && el('section', { className: 'card pad' }, el('h2', { textContent: 'Backup' }), el('p', { className: 'muted', textContent: 'Your notes and pictures are stored only on this device. Deleting the app deletes them, so save a backup now and then. Restoring adds to what’s here.' }),
@@ -191,9 +229,9 @@ function drawTrash() {
     ...(gone.length ? [button('Delete all forever', async () => { if (confirm(`Delete ${plural(gone.length, 'note')} forever?`) && await drop(gone)) draw(); }, 'danger')] : []));
 }
 
-function newNote(folder, gift) {
-  const now = Date.now(), d = new Date(), today = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-');
-  const n = { id: newId(), folder, title: '', text: '', created: now, updated: now, deleted: 0, pinned: false, photos: [], ...(gift ? { gift: { date: today, what: '' } } : {}) };
+function newNote(folder, kind) { // kind: "gift", "expense" or nothing
+  const now = Date.now();
+  const n = { id: newId(), folder, title: '', text: '', created: now, updated: now, deleted: 0, pinned: false, photos: [], ...(kind ? { [kind]: { date: today(), [kind === 'gift' ? 'what' : 'amount']: '' } } : {}) };
   notes.push(n); go(`#/n/${n.id}`); // stored as soon as something is typed; dropped again if left empty
 }
 // Typing is saved after a short pause, and at once when leaving the note or the app.
@@ -261,11 +299,12 @@ function drawNote(id) {
   if (!stored || stored.deleted) return location.replace(home);
   const note = { ...stored, photos: [...stored.photos] }, state = el('span', { className: 'state', role: 'status', textContent: isEmpty(note) ? '' : `Edited ${when(note.updated)}` });
   const e = editing = { note, state, dirty: false, timer: 0, saving: null, adding: null };
-  const title = el('input', { value: note.title, placeholder: stored.gift ? 'Who is it from or for?' : 'Title', maxLength: 200, ariaLabel: stored.gift ? 'Name' : 'Title', autocomplete: 'off', oninput: () => { touched({ title: title.value }); showVeg(); } });
-  const text = el('textarea', { value: note.text, placeholder: stored.gift ? 'Occasion, thank-you sent…' : 'Write anything…', ariaLabel: stored.gift ? 'Notes' : 'Note', oninput: () => { grow(); touched({ text: text.value }); type.hidden = !checking() || !itemsIn(note).length; } });
+  const title = el('input', { value: note.title, placeholder: stored.gift ? 'Who is it from or for?' : stored.expense ? 'What did you buy or pay for?' : 'Title', maxLength: 200, ariaLabel: stored.gift ? 'Name' : stored.expense ? 'Item or product' : 'Title', autocomplete: 'off', oninput: () => { touched({ title: title.value }); showVeg(); } });
+  const text = el('textarea', { value: note.text, placeholder: stored.gift ? 'Occasion, thank-you sent…' : stored.expense ? 'Store, how you paid…' : 'Write anything…', ariaLabel: recordOf(stored) ? 'Notes' : 'Note', oninput: () => { grow(); touched({ text: text.value }); type.hidden = !checking() || !itemsIn(note).length; } });
   title.onkeydown = k => { if (k.key === 'Enter' && !k.isComposing) { k.preventDefault(); if (!text.hidden) text.focus(); } };
   const grow = () => { const y = scrollY; text.style.height = 'auto'; text.style.height = `${text.scrollHeight}px`; if (scrollY !== y) scrollTo(0, y); };
-  const checking = () => !note.gift && checksOn(folders, note.folder);
+  const kind = note.gift ? 'gift' : note.expense ? 'expense' : ''; // what this entry is; plain notes have no kind
+  const checking = () => !kind && checksOn(folders, note.folder);
   const pics = el('div'), showPics = () => {
     const checks = checking(); pics.className = checks ? 'pics checks' : 'pics';
     pics.replaceChildren(...note.photos.map((p, i) => {
@@ -308,24 +347,26 @@ function drawNote(id) {
   const veg = button('', () => chooseShared(sharedFor(note.title), note.photos.map(p => nameOf(note, p)), (files, names) => { e.adding = add(files, names); }), 'wide');
   const showVeg = () => { veg.hidden = !checking(); veg.textContent = `Add ready-made pictures${sharedFor(note.title) ? `: ${sharedFor(note.title)}` : ''}`; };
   showVeg();
-  const where = el('button', { type: 'button', textContent: `Folder: ${folderOf(note.folder)?.name || 'All notes'}`, onclick: () => chooseFolder(note.gift ? 'Move gift to' : 'Move note to', note.folder, null, async to => {
+  const where = el('button', { type: 'button', textContent: `Folder: ${folderOf(note.folder)?.name || 'All notes'}`, onclick: () => chooseFolder(`Move ${kind || 'note'} to`, note.folder, null, async to => {
     note.folder = to; e.dirty = true; const ok = await flush(); where.textContent = `Folder: ${folderOf(to)?.name || 'All notes'}`; showPics(); showText(); showVeg(); grow(); return ok;
   }) });
   const pin = button(note.pinned ? 'Unpin' : 'Pin to top', async () => { note.pinned = !note.pinned; e.dirty = true; await flush(); pin.textContent = note.pinned ? 'Unpin' : 'Pin to top'; });
-  const back = () => goUp(previous?.startsWith('#/buy') ? previous : toFolder(folderOf(note.folder) ? note.folder : null));
-  const giftField = (name, value, props) => { const i = el('input', { ...props, value, autocomplete: 'off', oninput: () => touched({ gift: { ...note.gift, [name]: i.value } }) }); return i; };
-  const editor = note.gift ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', giftField('date', note.gift.date, { type: 'date' })), el('label', {}, 'Name', title),
-    el('label', {}, 'Cash Amount or Gift Item', giftField('what', note.gift.what, { maxLength: 200, placeholder: '100, or Coffee maker' })), el('label', {}, 'Notes', text), pics) : el('div', { className: 'editor' }, title, text, items, type, pics);
+  const back = () => goUp(/^#\/(buy|sum)/.test(previous) ? previous : toFolder(folderOf(note.folder) ? note.folder : null));
+  const field = (name, props) => { const i = el('input', { ...props, value: note[kind][name], autocomplete: 'off', oninput: () => { touched({ [kind]: { ...note[kind], [name]: i.value } }); wrong(); } }); return i; };
+  const hint = el('p', { className: 'error', role: 'alert' }), wrong = () => { hint.textContent = note.expense?.amount.trim() && toCents(note.expense.amount) === null ? 'Enter the amount as a number, like 12.50, so it’s counted in the summary.' : ''; }; wrong();
+  const editor = note.expense ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Item/Product', title),
+    el('label', {}, 'Amount ($)', field('amount', { inputMode: 'decimal', maxLength: 20, placeholder: '0.00' })), hint, el('label', {}, 'Notes', text), pics) : note.gift ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Name', title),
+    el('label', {}, 'Cash Amount or Gift Item', field('what', { maxLength: 200, placeholder: '100, or Coffee maker' })), el('label', {}, 'Notes', text), pics) : el('div', { className: 'editor' }, title, text, items, type, pics);
   $('view').replaceChildren(...[el('div', { className: 'top' }, button('‹ Back', back), state), editor, ...inputs, veg,
-    el('div', { className: 'row' }, snap, choose), note.gift && button('Done', back, 'primary wide'), el('div', { className: 'row' }, where, !note.gift && pin),
-    el('div', { className: 'row' }, button(note.gift ? 'Delete gift' : 'Delete note', async () => {
+    el('div', { className: 'row' }, snap, choose), kind && button('Done', back, 'primary wide'), el('div', { className: 'row' }, where, !kind && pin),
+    el('div', { className: 'row' }, button(`Delete ${kind || 'note'}`, async () => {
       if (isEmpty(note)) return goUp(toFolder(note.folder));
-      if (!confirm(`Delete this ${note.gift ? 'gift' : 'note'}? You can get it back from Recently deleted for ${TRASH_DAYS} days.`)) return;
+      if (!confirm(`Delete this ${kind || 'note'}? You can get it back from Recently deleted for ${TRASH_DAYS} days.`)) return;
       note.deleted = Date.now(); e.dirty = true;
       if (await flush()) goUp(toFolder(note.folder)); else note.deleted = 0;
     }, 'danger'))].filter(Boolean));
   grow();
-  if (isEmpty(note)) (note.gift ? title : text).focus();
+  if (isEmpty(note)) (kind ? title : text).focus();
 }
 // Full-size pictures, one per page of a strip that is swiped sideways. It follows the pictures on the screen behind it,
 // including their names and check boxes. Only the picture in view and its neighbors are loaded.
@@ -377,6 +418,7 @@ function draw() {
   if (kind === 'trash') return drawTrash();
   if (id && !folderOf(id)) return location.replace(home);
   if (kind === 'buy') return drawBuy(id);
+  if (kind === 'sum' && id) return drawSummary(id);
   drawFolder(id);
 }
 
