@@ -64,6 +64,8 @@ const lines = n => n.text.split('\n').map(l => l.trim()).filter(Boolean);
 const titleOf = n => n.title.trim() || (n.gift && giftWhat(n)) || lines(n)[0]?.slice(0, 80) || (n.photos.length ? 'Picture' : n.gift ? 'Gift' : 'New note');
 const snippet = n => (n.gift ? [n.title.trim() && giftWhat(n), ...lines(n)].filter(Boolean) : n.title.trim() ? lines(n) : lines(n).slice(1)).join(' ').slice(0, 140);
 const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+// Names that differ only in case, spaces, or an added Chinese name count as the same.
+const nameKey = s => { const t = plain(s).trim(); return t.replace(/[^\p{Script=Latin}\d]+/gu, ' ').trim() || t; };
 function search(folders, notes, query) { // every word must appear somewhere in the note or folder name
   const words = plain(query).split(/\s+/).filter(Boolean), hit = s => { const t = plain(s); return words.every(w => t.includes(w)); };
   if (!words.length) return { folders: [], notes: [] };
@@ -91,4 +93,4 @@ function merge(folders, notes, backup) {
   const haveF = new Set(folders.map(f => f.id)), haveN = new Map(notes.map(n => [n.id, n]));
   return { folders: backup.folders.filter(f => !haveF.has(f.id)), added: backup.notes.filter(n => !haveN.has(n.id)), updated: backup.notes.filter(n => haveN.has(n.id) && n.updated > haveN.get(n.id).updated) };
 }
-if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, itemsIn, checkedLinesIn, buyTotal, withCheck, nameOf, withoutPhoto, toBuy, giftsOn, giftsIn, giftWhat };
+if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, itemsIn, checkedLinesIn, buyTotal, withCheck, nameOf, withoutPhoto, toBuy, giftsOn, giftsIn, giftWhat, nameKey };

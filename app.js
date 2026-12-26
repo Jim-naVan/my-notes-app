@@ -235,19 +235,26 @@ async function leaveNote() {
   if (e.adding) await e.adding;
   if (isEmpty(e.note) && !e.note.deleted) { await save({ dropNotes: [e.note.id] }); }
 }
-// The collection in the veg folder: choose which ones to add. Ones whose name is already in the note are left out.
-async function chooseVegetables(have, done) {
+// The shared pictures: choose a category and which ones to add. Ones whose name is already in the note are left out.
+const SHARED = [['Vegetables', /veg|produce|greens/i], ['Fruits', /fruit/i], ['Seasonings', /season|sauce|spice|condiment/i], ['Herbs for Soup', /herb|soup/i], ['Snacks', /snack/i], ['Others', /other|dried/i]];
+const sharedFor = title => SHARED.find(([, words]) => words.test(title))?.[0];
+async function chooseShared(start, have, done) {
   let list;
-  try { const r = await fetch('veg/list.json'); if (!r.ok) throw 0; list = await r.json(); } catch { return alert('The vegetable pictures couldn’t be loaded. Check your internet connection and try again.'); }
-  const known = new Set(have.map(n => plain(n.trim()))), left = list.filter(v => !known.has(plain(v.name))), chosen = new Set(left);
-  const go = button('', () => { const picks = left.filter(v => chosen.has(v)); $('dialog').close(); done(picks.map(v => async () => { const r = await fetch(`veg/${v.file}`); if (!r.ok) throw 0; return r.blob(); }), picks.map(v => v.name)); }, 'primary');
+  try { const r = await fetch('shared/list.json'); if (!r.ok) throw 0; list = await r.json(); } catch { return alert('The pictures couldn’t be loaded. Check your internet connection and try again.'); }
+  const known = new Set(have.map(nameKey)); let left = [], rows = [], chosen = new Set();
+  const pick = el('select', { onchange: () => fill() }, ...SHARED.map(([name]) => el('option', { value: name, textContent: name }))), text = el('p', { className: 'muted' }), box = el('div', { className: 'veg' }), every = el('div', { className: 'row' }, button('Check all', () => all(true)), button('Uncheck all', () => all(false)));
+  const go = button('', () => { const picks = left.filter(v => chosen.has(v)); $('dialog').close(); done(picks.map(v => async () => { const r = await fetch(v.file); if (!r.ok) throw 0; return r.blob(); }), picks.map(v => v.name)); }, 'primary');
   const show = () => { go.textContent = `Add ${plural(chosen.size, 'picture')}`; go.disabled = !chosen.size; };
-  const rows = left.map(v => { const line = buyLine(v.name, true, on => { on ? chosen.add(v) : chosen.delete(v); show(); }); line.append(el('img', { src: `veg/${v.file}`, alt: '', loading: 'lazy' })); return line; });
   const all = on => rows.forEach(r => { if ((r.getAttribute('aria-pressed') === 'true') !== on) r.click(); });
-  show();
-  showDialog(el('h2', { textContent: 'Asian vegetables' }), el('p', { className: 'muted', textContent: left.length ? 'Uncheck the ones you don’t want, then tap Add. You can rename or remove them later.' : 'All of these vegetables are already in this note.' }),
-    left.length > 0 && el('div', { className: 'row' }, button('Check all', () => all(true)), button('Uncheck all', () => all(false))), el('div', { className: 'veg' }, ...rows),
-    el('p', { className: 'muted' }, el('a', { href: 'veg/credits.html', target: '_blank', rel: 'noopener', textContent: 'Picture credits' })), el('div', { className: 'row sticky' }, button('Close', () => $('dialog').close()), left.length > 0 && go));
+  const fill = () => {
+    left = list.filter(v => v.cat === pick.value && !known.has(nameKey(v.name))); chosen = new Set(left);
+    rows = left.map(v => { const line = buyLine(v.name, true, on => { on ? chosen.add(v) : chosen.delete(v); show(); }); line.append(el('img', { src: v.file, alt: '', loading: 'lazy' })); return line; });
+    text.textContent = left.length ? 'Uncheck the ones you don’t want, then tap Add. You can rename or remove them later.' : 'All of these pictures are already in this note.';
+    every.hidden = go.hidden = !left.length; box.replaceChildren(...rows); show();
+  };
+  pick.value = start || SHARED[0][0]; fill();
+  showDialog(el('h2', { textContent: 'Ready-made pictures' }), el('label', {}, 'Category', pick), text, every, box,
+    el('p', { className: 'muted' }, el('a', { href: 'shared/credits.html', target: '_blank', rel: 'noopener', textContent: 'Picture credits' })), el('div', { className: 'row sticky' }, button('Close', () => $('dialog').close()), go));
 }
 function drawNote(id) {
   const stored = notes.find(n => n.id === id);
@@ -297,9 +304,9 @@ function drawNote(id) {
     if (failed) alert(`${plural(failed, 'picture')} couldn’t be added.`);
   };
   inputs.forEach(i => { i.onchange = () => { const files = [...i.files]; i.value = ''; if (files.length) e.adding = add(files); }; });
-  // Ready-made pictures with names, offered in shopping notes about vegetables.
-  const veg = button('Add Asian vegetables with pictures', () => chooseVegetables(note.photos.map(p => nameOf(note, p)), (files, names) => { e.adding = add(files, names); }), 'wide');
-  const showVeg = () => { veg.hidden = !(checking() && /veg|produce|greens/i.test(note.title)); };
+  // Ready-made pictures with names, offered in shopping notes. The note's title decides which category comes up first.
+  const veg = button('', () => chooseShared(sharedFor(note.title), note.photos.map(p => nameOf(note, p)), (files, names) => { e.adding = add(files, names); }), 'wide');
+  const showVeg = () => { veg.hidden = !checking(); veg.textContent = `Add ready-made pictures${sharedFor(note.title) ? `: ${sharedFor(note.title)}` : ''}`; };
   showVeg();
   const where = el('button', { type: 'button', textContent: `Folder: ${folderOf(note.folder)?.name || 'All notes'}`, onclick: () => chooseFolder(note.gift ? 'Move gift to' : 'Move note to', note.folder, null, async to => {
     note.folder = to; e.dirty = true; const ok = await flush(); where.textContent = `Folder: ${folderOf(to)?.name || 'All notes'}`; showPics(); showText(); showVeg(); grow(); return ok;
