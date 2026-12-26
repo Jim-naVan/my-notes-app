@@ -233,7 +233,7 @@ function drawFolder(id) {
     f && el('div', { className: 'row' }, button('Folder name, color, move or delete', () => folderOptions(f))),
     !f && gone.length > 0 && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go('#/trash') }, icon(BIN), el('span', {}, el('b', { textContent: 'Recently deleted' })), el('span', { className: 'count', textContent: gone.length }))),
     !f && el('section', { className: 'card pad' }, el('h2', { textContent: 'Backup' }), el('p', { className: 'muted', textContent: 'Your notes and pictures are stored only on this device. Deleting the app deletes them, so save a backup now and then. Restoring adds to what’s here.' }),
-      el('div', { className: 'row' }, el('button', { type: 'button', id: 'backup', textContent: 'Save backup', onclick: saveBackup }), button('Restore', () => $('file').click())))].filter(Boolean));
+      el('div', { className: 'row' }, el('button', { type: 'button', id: 'backup', textContent: 'Save backup', onclick: saveBackup }), button('Restore', () => $('file').click()))), !f && manual()].filter(Boolean));
 }
 function drawTrash() {
   const gone = notes.filter(n => n.deleted).sort((a, b) => b.deleted - a.deleted);

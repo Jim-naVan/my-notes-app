@@ -1,0 +1,55 @@
+// The user manual at the bottom of the main screen: [topic, steps or facts]. Text between ** is shown in bold.
+const MANUAL = [
+  ['Put the app on your phone', [
+    '**iPhone:** open this page in Safari, tap the Share button, then **Add to Home Screen**.',
+    '**Android:** open this page in Chrome, tap the ⋮ menu, then **Add to Home screen** or **Install app**.',
+    'Do this before you start adding notes, and always open the app from its icon. On iPhone, notes made in Safari don’t move to the icon by themselves.',
+    'To get updates, close the app fully and open it again while you’re online.']],
+  ['Notes', [
+    'Tap **New note**, then type a title and your note. It saves by itself. Tap **‹ Back** when you’re done.',
+    '**Pin to top** keeps a note at the top of its folder.',
+    'To move a note, open it, tap the **Folder** button and choose another folder.',
+    'To delete a note, open it and tap **Delete note**. It stays in **Recently deleted** on the main screen for 30 days, where you can put it back.']],
+  ['Folders', [
+    'On the main screen, tap **New folder** and choose **Expenses**, **Gifts**, **Food Shopping List** or **My own folder…**. You can change the name and pick a color.',
+    'Inside a folder, tap **New sub-folder** to make a folder within it.',
+    'To rename, recolor, move or delete a folder, open it and tap **Folder name, color, move or delete** at the bottom. You can also turn shopping checks, the gift list or the expense list on or off there.',
+    'Deleting a folder moves its notes to **Recently deleted**, but the folder itself can’t be brought back.']],
+  ['Pictures', [
+    'Open a note and tap **Take photo** or **Add picture**.',
+    'Tap a picture to see it large. Swipe left or right, or tap ‹ and ›, to see the others.',
+    'To delete a picture, open it large and tap **Remove**. Removed pictures can’t be brought back.',
+    'The app keeps its own smaller copy, so deleting the photo from your phone’s photo library doesn’t affect the app.']],
+  ['Food Shopping List', [
+    'Each category, such as Fruits, is a note. Add your own pictures, or tap **Add ready-made pictures** and uncheck the ones you don’t want.',
+    'Type a name in the box under each picture.',
+    'Tap the check box on a picture when you need to buy it. Tap it again to uncheck it.',
+    'You can also type items, one on each line. Tap **Show as items to check** to check them off, or **Edit typed items** to change them.',
+    '**Today’s Shopping List** shows everything you checked, from every category. Tap an item once you have it. It stays in its category for next time.']],
+  ['Gifts', [
+    'Open the Gifts folder and tap **Add gift**. Fill in the date, name, cash amount or gift item, and notes. Add pictures if you like, then tap **Done**.',
+    'The newest date is at the top. Tap a row to see, change or delete a gift.']],
+  ['Expenses', [
+    'Open the Expenses folder and tap **New expense type** for each kind of expense, such as Groceries or Car.',
+    'Tap **Add expense** and fill in the date, item, amount and notes. Add a picture of the receipt if you like, then tap **Done**.',
+    'Tap **Summary** for weekly, monthly or yearly totals. Weeks run from Sunday to Saturday.',
+    'An expense without a date or a correct amount isn’t counted in the totals.']],
+  ['Search', [
+    'Type in the search box at the top. It looks through all your folders, notes, picture names, gifts and expenses.']],
+  ['Backup and changing phones', [
+    'Everything is stored only on your phone and isn’t sent anywhere. Deleting the app, clearing the browser’s data or losing the phone can erase it.',
+    'Tap **Save backup** on the main screen now and then, and keep the file somewhere safe, such as iCloud Drive or Google Drive. It includes your pictures.',
+    'On a new phone, add the app to the Home Screen, open it, tap **Restore** and choose the backup file.',
+    'Restoring adds to what is already there. If a note is in both places, the one changed last is kept.',
+    'Anyone who has the backup file can read it, so keep it private. Don’t keep passwords in the app.']]
+];
+const manualOpen = new Set(); // what is unfolded stays that way when the screen is redrawn
+function manual() {
+  const fold = (key, title, ...body) => {
+    const d = el('details', {}, el('summary', { textContent: title }), ...body);
+    d.open = manualOpen.has(key); d.ontoggle = () => { if (d.isConnected) manualOpen[d.open ? 'add' : 'delete'](key); }; return d;
+  };
+  const rich = text => text.split('**').map((t, i) => i % 2 ? el('b', { textContent: t }) : t);
+  const box = fold('manual', 'User manual', ...MANUAL.map(([title, facts]) => fold(title, title, el('ul', {}, ...facts.map(t => el('li', {}, ...rich(t)))))));
+  box.className = 'card manual'; return box;
+}

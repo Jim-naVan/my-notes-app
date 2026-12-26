@@ -1,6 +1,6 @@
 // Loads the newest version when online; falls back to the saved copy when offline or slow.
 const CACHE = 'my-notes-v1';
-const FILES = ['./', 'index.html', 'style.css', 'logic.js', 'db.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const FILES = ['./', 'index.html', 'style.css', 'logic.js', 'db.js', 'manual.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
