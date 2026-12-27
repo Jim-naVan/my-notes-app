@@ -1,6 +1,6 @@
 // Loads the newest version when online; falls back to the saved copy when offline or slow.
 const CACHE = 'my-notes-v1';
-const FILES = ['./', 'index.html', 'style.css', 'logic.js', 'db.js', 'manual.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const FILES = ['./', 'index.html', 'style.css', 'logic.js', 'db.js', 'manual.js', 'receipt.js', 'scan.js', 'reader/worker.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
@@ -12,6 +12,7 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 })()));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  if (/\/reader\/(?!worker)/.test(e.request.url)) return; // the receipt reader's large files are kept by scan.js
   const fresh = caches.open(CACHE).then(async c => {
     const r = await fetch(e.request.url, { cache: 'no-cache' });
     if (r.ok) await c.put(e.request.url, r.clone());

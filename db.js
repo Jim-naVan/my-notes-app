@@ -43,21 +43,19 @@ const sharpen = (id, inUse) => sharpening = sharpening.then(async () => {
 }).catch(() => null);
 
 // Redrawing shrinks the picture and drops hidden details such as location.
-async function shrinkPhoto(file) {
+const shrinkPhoto = async (file, max = 1200) => ({ full: await scaledPhoto(file, max, 0.75), thumb: await scaledPhoto(file, THUMB, 0.7) });
+async function scaledPhoto(file, max, quality) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
     img.src = url; await img.decode();
-    const draw = async (max, quality) => {
-      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
-      const g = c.getContext('2d');
-      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
-      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', quality));
-      if (!blob) throw new Error('no image');
-      return blob.arrayBuffer();
-    };
-    return { full: await draw(1200, 0.75), thumb: await draw(THUMB, 0.7) };
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', quality));
+    if (!blob) throw new Error('no image');
+    return await blob.arrayBuffer();
   } finally { URL.revokeObjectURL(url); }
 }
 

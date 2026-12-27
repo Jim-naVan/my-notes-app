@@ -19,6 +19,10 @@ function when(ms) {
 }
 // Writes to storage first; memory is only changed once that worked.
 async function save(changes) {
+  if (changes.dropPhotos?.length) { // items from one receipt share its picture, so it stays until the last of them is gone
+    const gone = new Set([...(changes.dropNotes || []), ...(changes.notes || []).map(n => n.id)]), used = new Set([...notes.filter(n => !gone.has(n.id)), ...(changes.notes || [])].flatMap(n => n.photos));
+    changes = { ...changes, dropPhotos: changes.dropPhotos.filter(p => !used.has(p)) };
+  }
   try { await write(changes); } catch { problem('That could not be saved on this device. Your phone may be low on space.'); return false; }
   const { folders: f = [], notes: n = [], dropFolders = [], dropNotes = [] } = changes, put = (list, items, drop) => {
     const gone = new Set([...drop, ...items.map(x => x.id)]); return [...list.filter(x => !gone.has(x.id)), ...items];
@@ -119,14 +123,17 @@ function noteRow(n, sub, onclick = () => go(`#/n/${n.id}`)) {
 }
 // A folder's gifts or expenses as a table, newest first. Tapping a row opens that entry.
 const dayText = d => d ? new Date(`${d}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'No date';
-function recordTable(list, expenses) {
+function recordTable(list, expenses, picked, changed) { // with "picked", a set of ids, rows are chosen instead of opened
   const row = n => {
-    const pic = n.photos.length > 0 && el('img', { alt: plural(n.photos.length, 'picture') }), open = () => go(`#/n/${n.id}`);
+    const pic = n.photos.length > 0 && el('img', { alt: plural(n.photos.length, 'picture') }), open = () => { if (!picked) return go(`#/n/${n.id}`); picked.delete(n.id) || picked.add(n.id); mark(); changed(); };
+    const box = picked && el('span', { className: 'box', ariaHidden: 'true' }), mark = () => { box.textContent = picked.has(n.id) ? '✓' : ''; name.setAttribute('aria-pressed', picked.has(n.id)); };
+    const name = el('button', { type: 'button', ariaLabel: `${picked ? 'Choose' : 'Open'} ${titleOf(n)}, ${dayText(recordOf(n).date)}`, onclick: e => { e.stopPropagation(); open(); } }, box, el('span', { textContent: n.title.trim() || 'No name' }));
+    if (picked) mark();
     if (pic) thumbURL(n.photos[0]).then(u => { if (u) pic.src = u; });
-    return el('tr', { onclick: open }, el('td', { textContent: dayText(recordOf(n).date) }), el('td', {}, el('button', { type: 'button', textContent: n.title.trim() || 'No name', ariaLabel: `Open ${titleOf(n)}, ${dayText(recordOf(n).date)}`, onclick: e => { e.stopPropagation(); open(); } })),
+    return el('tr', { onclick: open }, el('td', { textContent: dayText(recordOf(n).date) }), el('td', {}, name),
       el('td', { className: expenses && toCents(n.expense.amount) !== null ? 'amount' : '', textContent: (expenses ? amountText(n) : giftWhat(n)) || '–' }), el('td', {}, el('div', { className: 'giftnote', textContent: n.text.trim() }), pic, n.photos.length > 1 && el('small', { textContent: ` +${n.photos.length - 1}` })));
   };
-  return el('table', { className: expenses ? 'gifts spending' : 'gifts' }, el('thead', {}, el('tr', {}, ...(expenses ? ['Date', 'Item', 'Amount', 'Notes'] : ['Date', 'Name', 'Cash or gift', 'Notes']).map(t => el('th', { scope: 'col', textContent: t })))), el('tbody', {}, ...list.map(row)));
+  return el('table', { className: `gifts${expenses ? ' spending' : ''}${picked ? ' picking' : ''}` }, el('thead', {}, el('tr', {}, ...(expenses ? ['Date', 'Item', 'Amount', 'Notes'] : ['Date', 'Name', 'Cash or gift', 'Notes']).map(t => el('th', { scope: 'col', textContent: t })))), el('tbody', {}, ...list.map(row)));
 }
 // Expense totals by week, month or year, newest first, for a folder and the folders inside it.
 const toSummary = id => `#/sum/${id}`, PERIODS = [['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Yearly']], PERIODS_SHOWN = 12;
@@ -218,6 +225,18 @@ function drawBuy(id) {
 function drawFolder(id) {
   const f = folderOf(id), list = el('div', { className: 'card' }), spending = expensesOn(folders, id), gifting = giftsOn(folders, id), listing = spending || gifting, records = listing ? recordsIn(notes, id, spending ? 'expense' : 'gift') : [];
   const table = listing && (records.length > 0 || !spending || !subfolders(folders, id).length) && el('div', { className: 'card' }, records.length ? recordTable(records, spending) : el('p', { className: 'empty', textContent: spending ? 'No expenses yet. Tap Add expense to record one.' : 'No gifts yet. Tap Add gift to record one.' }));
+  // "Move items": choose rows in the table, then the folder they belong in.
+  const showTable = picked => {
+    if (!picked) return table.replaceChildren(recordTable(records, true), button('Move items to another folder', () => showTable(new Set()), 'wide movebar'));
+    const root = scanRoot(id), count = el('p', { className: 'muted', role: 'status' }), menu = pickMenu('Move to…', placeOptions(root).map(o => ({ ...o, disabled: (o.value || root) === id, value: `to:${o.value}` })), async v => {
+      const done = await moveExpenses(picked, v.slice(3), root); if (!done) return;
+      draw(); alert(`Moved ${plural(done.count, 'expense')} to ${folderOf(done.folder).name}.`);
+    });
+    const show = () => { count.textContent = picked.size ? `${plural(picked.size, 'item')} chosen` : 'Tap the items you want to move.'; menu.disabled = !picked.size; }; show();
+    table.replaceChildren(el('div', { className: 'movetop' }, count, el('div', { className: 'row' }, button('Cancel', () => showTable()), menu)), recordTable(records, true, picked, show));
+    table.scrollIntoView({ block: 'start' });
+  };
+  if (spending && records.length) showTable();
   const fill = () => {
     let rows; if (table) table.hidden = !!query.trim();
     if (query.trim()) {
@@ -235,7 +254,9 @@ function drawFolder(id) {
   const up = f && el('nav', { className: 'crumbs', ariaLabel: 'Folder path' }, ...[null, ...pathTo(folders, id).slice(0, -1)].flatMap((x, i) => [i ? '›' : '', button(x ? x.name : '‹ All notes', () => goUp(toFolder(x && x.id)))]));
   const gone = notes.filter(n => n.deleted), buying = buyCount(id);
   $('view').replaceChildren(...[up, el('h1', {}, f && folderIcon(f), f ? f.name : 'My Notes'), find,
-    spending ? button('Add expense', () => addExpense(id), 'primary wide') : gifting && button('Add gift', () => newNote(id, 'gift'), 'primary wide'), el('div', { className: 'row' }, button('New note', () => newNote(id), listing ? '' : 'primary'), spending ? typeMenu(id) : f ? button('New sub-folder', () => newFolder(id)) : folderMenu()),
+    spending ? button('Add expense', () => addExpense(id), 'primary wide') : gifting && button('Add gift', () => newNote(id, 'gift'), 'primary wide'), spending && button(scan?.folder === id ? 'Finish checking your receipt' : 'Scan receipt', () => scan?.folder === id ? go(`#/scan/${id}`) : startScan(id), 'wide'),
+    el('div', { className: 'row' }, button('New note', () => newNote(id), listing ? '' : 'primary'), spending ? typeMenu(id) : f ? button('New sub-folder', () => newFolder(id)) : folderMenu()),
+    !f && button(scan ? 'Finish checking your receipt' : 'Scan receipt', scanFromHome, 'wide'),
     (buying > 0 || checksOn(folders, id)) && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go(toToday(id)) }, icon(BAG), el('span', {}, el('b', { textContent: TODAY }), buying ? buyText(buying) : el('small', { textContent: 'Nothing checked yet' })))),
     spending && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item total', onclick: () => go(toSummary(id)) }, icon(CHART), el('span', {}, el('b', { textContent: 'Summary' }), el('small', { textContent: `${money(spentNow(id, 'week'))} this week · ${money(spentNow(id, 'month'))} this month` })))), ...(spending ? [list, table] : [table, list]),
     f && el('div', { className: 'row' }, button('Folder name, color, move or delete', () => folderOptions(f))),
@@ -379,11 +400,19 @@ function drawNote(id) {
   const back = () => goUp(/^#\/(buy|sum)/.test(previous) ? previous : toFolder(folderOf(note.folder) ? note.folder : null));
   const field = (name, props) => { const i = el('input', { ...props, value: note[kind][name], autocomplete: 'off', oninput: () => { touched({ [kind]: { ...note[kind], [name]: i.value } }); wrong(); } }); return i; };
   const hint = el('p', { className: 'error', role: 'alert' }), wrong = () => { hint.textContent = note.expense?.amount.trim() && toCents(note.expense.amount) === null ? 'Enter the amount as a number, like 12.50, so it’s counted in the summary.' : ''; }; wrong();
+  // An expense's folder is a field of its own, with the types of expense to choose from.
+  const root = kind === 'expense' && expensesOn(folders, note.folder) && scanRoot(note.folder);
+  const folderPick = root && el('select', { onchange: async () => {
+    const { made, place } = placeMaker(root), was = note.folder, to = place(folderPick.value);
+    if (made.size && !await save({ folders: [...made.values()] })) { folderPick.value = was === root ? '' : was; return; }
+    note.folder = to; touched({}); await flush(); folderPick.replaceChildren(...placeOptions(root).map(o => el('option', o))); folderPick.value = to === root ? '' : to;
+  } }, ...placeOptions(root).map(o => el('option', o)));
+  if (root) folderPick.value = note.folder === root ? '' : note.folder;
   const editor = note.expense ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Item/Product', title),
-    el('label', {}, 'Amount ($)', field('amount', { inputMode: 'decimal', maxLength: 20, placeholder: '0.00' })), hint, el('label', {}, 'Notes', text), pics) : note.gift ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Name', title),
+    el('label', {}, 'Amount ($)', field('amount', { inputMode: 'decimal', maxLength: 20, placeholder: '0.00' })), hint, folderPick && el('label', {}, 'Folder', folderPick), el('label', {}, 'Notes', text), pics) : note.gift ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Name', title),
     el('label', {}, 'Cash Amount or Gift Item', field('what', { maxLength: 200, placeholder: '100, or Coffee maker' })), el('label', {}, 'Notes', text), pics) : el('div', { className: 'editor' }, title, text, items, type, pics);
   $('view').replaceChildren(...[el('div', { className: 'top' }, button('‹ Back', back), state), editor, ...inputs, veg,
-    el('div', { className: 'row' }, snap, choose), kind && button('Done', back, 'primary wide'), el('div', { className: 'row' }, where, !kind && pin),
+    el('div', { className: 'row' }, snap, choose), kind && button('Done', back, 'primary wide'), !root && el('div', { className: 'row' }, where, !kind && pin),
     el('div', { className: 'row' }, button(`Delete ${kind || 'note'}`, async () => {
       if (isEmpty(note)) return goUp(toFolder(note.folder));
       if (!confirm(`Delete this ${kind || 'note'}? You can get it back from Recently deleted for ${TRASH_DAYS} days.`)) return;
@@ -444,6 +473,7 @@ function draw() {
   if (id && !folderOf(id)) return location.replace(home);
   if (kind === 'buy') return drawBuy(id);
   if (kind === 'sum' && id) return drawSummary(id);
+  if (kind === 'scan' && id) return drawScan(id);
   drawFolder(id);
 }
 
@@ -454,7 +484,7 @@ async function shareFile(file) {
 }
 async function makeBackup() {
   const parts = [JSON.stringify({ format: 'my-notes-backup', version: 1, folders, notes }).slice(0, -1), ',"pictures":{']; let n = 0, missing = 0;
-  for (const id of notes.flatMap(x => x.photos)) {
+  for (const id of new Set(notes.flatMap(x => x.photos))) {
     const p = await photoGet(id);
     if (!p) { missing++; continue; }
     parts.push(new Blob([(n++ ? ',' : '') + JSON.stringify(id) + ':' + JSON.stringify({ full: await toBase64(p.full), thumb: await toBase64(p.thumb) })]));
@@ -506,7 +536,7 @@ addEventListener('hashchange', async () => {
 });
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) return keepDraft();
-  if (editing || $('dialog').open) return;
+  if (editing || $('dialog').open || place().kind === 'scan') return;
   try { ({ folders, notes } = await readAll()); if (!query) draw(); } catch { /* keep what is on screen */ }
 });
 addEventListener('pagehide', keepDraft);
