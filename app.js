@@ -225,18 +225,24 @@ function drawBuy(id) {
 function drawFolder(id) {
   const f = folderOf(id), list = el('div', { className: 'card' }), spending = expensesOn(folders, id), gifting = giftsOn(folders, id), listing = spending || gifting, records = listing ? recordsIn(notes, id, spending ? 'expense' : 'gift') : [];
   const table = listing && (records.length > 0 || !spending || !subfolders(folders, id).length) && el('div', { className: 'card' }, records.length ? recordTable(records, spending) : el('p', { className: 'empty', textContent: spending ? 'No expenses yet. Tap Add expense to record one.' : 'No gifts yet. Tap Add gift to record one.' }));
-  // "Move items": choose rows in the table, then the folder they belong in.
+  // Choose rows in the table, then delete them or (expenses) move them to the folder they belong in.
   const showTable = picked => {
-    if (!picked) return table.replaceChildren(recordTable(records, true), button('Move items to another folder', () => showTable(new Set()), 'wide movebar'));
-    const root = scanRoot(id), count = el('p', { className: 'muted', role: 'status' }), menu = pickMenu('Move to…', placeOptions(root).map(o => ({ ...o, disabled: (o.value || root) === id, value: `to:${o.value}` })), async v => {
+    if (!picked) return table.replaceChildren(recordTable(records, spending), button(spending ? 'Move or delete items' : 'Delete items', () => showTable(new Set()), 'wide movebar'));
+    const root = spending && scanRoot(id), count = el('p', { className: 'muted', role: 'status' }), menu = spending && pickMenu('Move to…', placeOptions(root).map(o => ({ ...o, disabled: (o.value || root) === id, value: `to:${o.value}` })), async v => {
       const done = await moveExpenses(picked, v.slice(3), root); if (!done) return;
       draw(); alert(`Moved ${plural(done.count, 'expense')} to ${folderOf(done.folder).name}.`);
     });
-    const show = () => { count.textContent = picked.size ? `${plural(picked.size, 'item')} chosen` : 'Tap the items you want to move.'; menu.disabled = !picked.size; }; show();
-    table.replaceChildren(el('div', { className: 'movetop' }, count, el('div', { className: 'row' }, button('Cancel', () => showTable()), menu)), recordTable(records, true, picked, show));
+    const remove = button('Delete', async () => {
+      const list = notes.filter(n => picked.has(n.id) && live(n)), now = Date.now();
+      if (!confirm(`Delete ${plural(list.length, 'item')}? You can get ${list.length === 1 ? 'it' : 'them'} back from Recently deleted for ${TRASH_DAYS} days.`)) return;
+      if (await save({ notes: list.map(n => ({ ...n, deleted: now, updated: now })) })) draw();
+    }, 'danger');
+    const every = button('', () => { const all = picked.size < records.length; showTable(new Set(all ? records.map(n => n.id) : [])); });
+    const show = () => { count.textContent = picked.size ? `${plural(picked.size, 'item')} chosen` : `Tap the items you want to ${spending ? 'move or delete' : 'delete'}.`; if (menu) menu.disabled = !picked.size; remove.disabled = !picked.size; every.textContent = picked.size < records.length ? 'Select all' : 'Select none'; }; show();
+    table.replaceChildren(el('div', { className: 'movetop' }, count, el('div', { className: 'row' }, button('Cancel', () => showTable()), every), el('div', { className: 'row' }, menu, remove)), recordTable(records, spending, picked, show));
     table.scrollIntoView({ block: 'start' });
   };
-  if (spending && records.length) showTable();
+  if (records.length) showTable();
   const fill = () => {
     let rows; if (table) table.hidden = !!query.trim();
     if (query.trim()) {

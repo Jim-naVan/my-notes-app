@@ -29,14 +29,15 @@ const MANUAL = [
     '**Today’s Shopping List** shows everything you checked, from every category. Tap an item once you have it. It stays in its category for next time.']],
   ['Gifts', [
     'Open the Gifts folder and tap **Add gift**. Fill in the date, name, cash amount or gift item, and notes. Add pictures if you like, then tap **Done**.',
-    'The newest date is at the top. Tap a row to see, change or delete a gift.']],
+    'The newest date is at the top. Tap a row to see, change or delete a gift. To delete several, tap **Delete items** below the list.']],
   ['Expenses', [
     'Open the Expenses folder and tap **New expense type**. Choose Clothing/Shoes, Food, Gift, Household or Snacks, or **My own type…** to name your own. Every type works the same way.',
     'Tap **Add expense** and fill in the date, item, amount and notes. Add a picture of the receipt if you like, then tap **Done**.',
     '**Scan receipt**, on the main screen and in the Expenses folder, reads the items and prices from a photo of a receipt. Lay the receipt flat in good light, then check the list: fix mistakes, uncheck what you don’t want and choose a folder for each item. The app suggests one, such as Food, Household or Clothing/Shoes. If you scan inside a type, such as Food, everything goes there. Tap **One expense** to save only the total. The app tells you if the items don’t add up to the receipt’s total.',
     'The first scan downloads the receipt reader (about 45 MB), so use Wi-Fi. After that it works without internet. Receipts are read on your phone and aren’t sent anywhere.',
     'Items saved from one receipt share its picture.',
-    'If something is in the wrong folder, open that folder and tap **Move items to another folder**. Tap the items, then **Move to…** and choose the right folder. You can also open one expense and change its **Folder:** there. The next time you scan an item with the same name, the app suggests the folder you moved it to.',
+    'If something is in the wrong folder, open that folder and tap **Move or delete items**. Tap the items, then **Move to…** and choose the right folder. You can also open one expense and change its **Folder:** there. The next time you scan an item with the same name, the app suggests the folder you moved it to.',
+    'To delete several items at once, tap **Move or delete items**, tap the items or **Select all**, then tap **Delete**. They stay in **Recently deleted** on the main screen for 30 days.',
     'Tap **Summary** for weekly, monthly or yearly totals. Weeks run from Sunday to Saturday.',
     'An expense without a date or a correct amount isn’t counted in the totals.']],
   ['Search', [
