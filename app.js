@@ -73,8 +73,8 @@ const READY = [
 function readyFolder({ name: start, on, notes: titles = [], about }) {
   nameForm(`New ${start} folder`, start, COLORS[0], (name, color) => {
     if (folders.some(f => !f.parent && plain(f.name).trim() === plain(name)) && !confirm(`You already have a folder called ${name}. Make another one?`)) return null;
-    const id = newId(), now = Date.now(); // the times keep the notes in this order
-    return save({ folders: [{ id, name, parent: null, color, ...on }], notes: titles.map((title, i) => ({ id: newId(), folder: id, title, text: '', created: now - i, updated: now - i, deleted: 0, pinned: false, photos: [] })) });
+    const id = newId(), now = Date.now();
+    return save({ folders: [{ id, name, parent: null, color, ...on }], notes: titles.map(title => ({ id: newId(), folder: id, title, text: '', created: now, updated: now, deleted: 0, pinned: false, photos: [] })) });
   }, about);
 }
 function folderMenu() {
@@ -217,7 +217,7 @@ function drawFolder(id) {
       rows = [...r.folders.map(x => folderRow(x, pathText(x.parent))), ...r.notes.map(n => noteRow(n, `${pathText(n.folder)} · ${recordOf(n) ? dayText(recordOf(n).date) : when(n.updated)}`))];
       if (!rows.length) rows = [el('p', { className: 'empty', textContent: 'Nothing found.' })];
     } else {
-      rows = [...subfolders(folders, id).map(x => folderRow(x, expensesOn(folders, x.id) && `${money(spentNow(x.id, 'month'))} this month`)), ...notesIn(notes, id).filter(n => !records.includes(n)).map(n => noteRow(n, recordOf(n) && dayText(recordOf(n).date)))];
+      rows = [...subfolders(folders, id).map(x => folderRow(x, expensesOn(folders, x.id) && `${money(spentNow(x.id, 'month'))} this month`)), ...listedIn(folders, notes, id).filter(n => !records.includes(n)).map(n => noteRow(n, recordOf(n) && dayText(recordOf(n).date)))];
       if (!rows.length && !listing) rows = [el('p', { className: 'empty', textContent: f ? 'This folder is empty.' : 'No notes yet. Tap New note to write one, or New folder to get organized.' })];
     }
     list.hidden = !rows.length; list.replaceChildren(...rows);

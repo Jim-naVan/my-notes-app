@@ -21,6 +21,8 @@ function tree(folders, skip = null, parent = null, depth = 0) { // every folder 
 }
 const live = n => !n.deleted;
 const notesIn = (notes, id) => notes.filter(n => live(n) && n.folder === id).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updated - a.updated);
+// Shopping categories are listed A to Z (pinned ones still come first); other notes by when they were last changed.
+const listedIn = (folders, notes, id) => { const list = notesIn(notes, id); return checksOn(folders, id) ? list.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' })) : list; };
 function countIn(folders, notes, id) { const ids = new Set(withDescendants(folders, id)); return notes.filter(n => live(n) && ids.has(n.folder)).length; }
 // Shopping checks: pictures can be marked "Buy". A folder's own setting wins, then its name, then the folder it is in.
 function checksOn(folders, id) {
@@ -136,4 +138,4 @@ function merge(folders, notes, backup) {
   const haveF = new Set(folders.map(f => f.id)), haveN = new Map(notes.map(n => [n.id, n]));
   return { folders: backup.folders.filter(f => !haveF.has(f.id)), added: backup.notes.filter(n => !haveN.has(n.id)), updated: backup.notes.filter(n => haveN.has(n.id) && n.updated > haveN.get(n.id).updated) };
 }
-if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, itemsIn, checkedLinesIn, buyTotal, withCheck, nameOf, withoutPhoto, toBuy, giftsOn, giftsIn, giftWhat, nameKey, expensesOn, recordsIn, toCents, money, amountText, periodOf, summary };
+if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, itemsIn, checkedLinesIn, buyTotal, withCheck, nameOf, withoutPhoto, toBuy, giftsOn, giftsIn, giftWhat, nameKey, expensesOn, recordsIn, toCents, money, amountText, periodOf, summary, listedIn };

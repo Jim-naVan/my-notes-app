@@ -22,6 +22,7 @@ const MANUAL = [
     'The app keeps its own smaller copy, so deleting the photo from your phone’s photo library doesn’t affect the app.']],
   ['Food Shopping List', [
     'Each category, such as Fruits, is a note. Add your own pictures, or tap **Add ready-made pictures** and uncheck the ones you don’t want.',
+    'The categories are listed from A to Z. A new one goes to its place by itself, and pinned ones stay at the top.',
     'Type a name in the box under each picture.',
     'Tap the check box on a picture when you need to buy it. Tap it again to uncheck it.',
     'You can also type items, one on each line. Tap **Show as items to check** to check them off, or **Edit typed items** to change them.',
