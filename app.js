@@ -414,10 +414,19 @@ function drawNote(id) {
     note.folder = to; touched({}); await flush(); folderPick.replaceChildren(...placeOptions(root).map(o => el('option', o))); folderPick.value = to === root ? '' : to;
   } }, ...placeOptions(root).map(o => el('option', o)));
   if (root) folderPick.value = note.folder === root ? '' : note.folder;
+  // Items from the same receipt, each with its own folder to choose; and a receipt saved as one expense can be made into items.
+  const mates = root ? receiptMates(note, root) : [], mateList = el('div');
+  const showMates = () => mateList.replaceChildren(...receiptMates(note, root).map(x => {
+    const m = el('select', { ariaLabel: `Folder of ${titleOf(x)}`, onchange: async () => { m.disabled = true; await moveExpenses(new Set([x.id]), m.value, root); showMates(); } }, ...placeOptions(root).map(o => el('option', o)));
+    m.value = x.folder === root ? '' : x.folder; return el('div', { className: 'mate' }, el('span', {}, el('b', { textContent: titleOf(x) }), el('small', { textContent: amountText(x) })), m);
+  }));
+  if (mates.length) showMates();
+  const together = mates.length > 0 && el('details', { className: 'card mates' }, el('summary', { textContent: `Other items from this receipt (${mates.length})` }), el('p', { className: 'muted', textContent: 'Choose a different folder to move an item there.' }), mateList);
+  const splitting = root && listedItems(note.text).length > 1 && button('Separate into items', async () => { await flush(); splitExpense({ ...note }, root); }, 'wide');
   const editor = note.expense ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Item/Product', title),
     el('label', {}, 'Amount ($)', field('amount', { inputMode: 'decimal', maxLength: 20, placeholder: '0.00' })), hint, folderPick && el('label', {}, 'Folder', folderPick), el('label', {}, 'Notes', text), pics) : note.gift ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Name', title),
     el('label', {}, 'Cash Amount or Gift Item', field('what', { maxLength: 200, placeholder: '100, or Coffee maker' })), el('label', {}, 'Notes', text), pics) : el('div', { className: 'editor' }, title, text, items, type, pics);
-  $('view').replaceChildren(...[el('div', { className: 'top' }, button('‹ Back', back), state), editor, ...inputs, veg,
+  $('view').replaceChildren(...[el('div', { className: 'top' }, button('‹ Back', back), state), editor, splitting, together, ...inputs, veg,
     el('div', { className: 'row' }, snap, choose), kind && button('Done', back, 'primary wide'), !root && el('div', { className: 'row' }, where, !kind && pin),
     el('div', { className: 'row' }, button(`Delete ${kind || 'note'}`, async () => {
       if (isEmpty(note)) return goUp(toFolder(note.folder));

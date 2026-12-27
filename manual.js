@@ -37,6 +37,8 @@ const MANUAL = [
     'The first scan downloads the receipt reader (about 45 MB), so use Wi-Fi. After that it works without internet. Receipts are read on your phone and aren’t sent anywhere.',
     'Items saved from one receipt share its picture.',
     'If something is in the wrong folder, open that folder and tap **Move or delete items**. Tap the items, then **Move to…** and choose the right folder. You can also open one expense and change its **Folder:** there. The next time you scan an item with the same name, the app suggests the folder you moved it to.',
+    'While checking a receipt, tap **Move items** to choose several items and put them in the same folder. After saving, open any item and tap **Other items from this receipt** to change the folders of the others.',
+    'If you saved a receipt as one expense, open it and tap **Separate into items** to put its items in different folders.',
     'To delete several items at once, tap **Move or delete items**, tap the items or **Select all**, then tap **Delete**. They stay in **Recently deleted** on the main screen for 30 days.',
     'Tap **Summary** for weekly, monthly or yearly totals. Weeks run from Sunday to Saturday.',
     'An expense without a date or a correct amount isn’t counted in the totals.']],

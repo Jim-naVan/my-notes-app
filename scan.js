@@ -89,17 +89,28 @@ function startScan(id) {
   showDialog(el('h2', { textContent: 'Scan receipt' }), text, first, error, pick, ...inputs, el('div', { className: 'row' }, button('Cancel', () => $('dialog').close())));
   $('dialog').addEventListener('close', () => stop.abort(), { once: true });
 }
-function openScan(id, file, found) {
+// Items saved from one receipt: they were all created within the same moment, which never happens with typed ones.
+const receiptMates = (n, root) => notes.filter(x => x.id !== n.id && live(x) && x.expense && Math.abs(x.created - n.created) < 200 && expensesOn(folders, x.folder) && scanRoot(x.folder) === root).sort((a, b) => b.created - a.created);
+// A receipt saved as one expense lists its items in the notes, "MILK 3.49" on each line. These can be made separate later.
+function listedItems(text) {
+  return text.split('\n').map(l => /^(.*\S)\s+(-?\$?-?[\d,]*\.\d\d)$/.exec(l.trim())).filter(m => m && toCents(m[2]) !== null).map(m => ({ name: m[1], cents: toCents(m[2]), kind: /^tax$/i.test(m[1]) ? 'tax' : toCents(m[2]) < 0 ? 'coupon' : 'item' }));
+}
+async function splitExpense(n, root) {
+  if (scan && !confirm('You haven’t saved the last receipt yet. Leave it and separate this one instead?')) return;
+  const pic = n.photos.length ? await photoGet(n.photos[0]).catch(() => null) : null;
+  dropScan(); openScan(root, pic ? new Blob([pic.full], { type: 'image/jpeg' }) : null, { date: n.expense.date, store: n.title, total: toCents(n.expense.amount), items: listedItems(n.text) }, n);
+}
+function openScan(id, file, found, from) { // from: the saved expense that is being made into separate items
   const root = scanRoot(id), places = scanPlaces(root), inside = new Set(withDescendants(folders, root)), known = new Set(places.map(p => p.id));
   const earlier = new Map(notes.filter(n => live(n) && n.expense && inside.has(n.folder) && known.has(n.folder)).sort((a, b) => a.created - b.created).map(n => [nameKey(n.title), n.folder]));
   // Started inside a type, everything goes there; otherwise each item gets a suggestion.
   const to = id !== root ? found.items.map(() => id) : placeItems(found.items, places, name => earlier.get(nameKey(name)));
-  scan = { folder: id, root, date: found.date || today(), dated: !!found.date, store: found.store, total: found.total, one: false, oneTo: id !== root ? id : to.find(Boolean) || '', keep: true, file, url: URL.createObjectURL(file),
+  scan = { folder: id, root, date: found.date || today(), dated: !!found.date, store: found.store, total: found.total, one: false, oneTo: id !== root ? id : to.find(Boolean) || '', keep: !from || from.photos.length > 0, file, url: file && URL.createObjectURL(file), from: from?.id,
     items: found.items.map((x, i) => ({ on: true, name: x.name, amount: centsText(x.cents), kind: x.kind, to: to[i] })) };
   go(`#/scan/${id}`);
 }
 const centsText = c => money(c).replace(/[$,]/g, '');
-function dropScan() { if (scan) URL.revokeObjectURL(scan.url); scan = null; }
+function dropScan() { if (scan?.url) URL.revokeObjectURL(scan.url); scan = null; }
 
 function drawScan(id) {
   if (!scan || scan.folder !== id) return location.replace(toFolder(id));
@@ -129,19 +140,31 @@ function drawScan(id) {
     const box = el('span', { className: 'box', ariaHidden: 'true' }), check = el('button', { type: 'button', className: 'line', ariaLabel: 'Save this item' }, box), node = el('div', { className: 'scanrow' }, check, name, menu(x.to, 'Folder', v => { x.to = v; }), amount);
     checkable(check, x.on, on => { x.on = on; s.edited = true; show(); }, on => { box.textContent = on ? '✓' : ''; node.classList.toggle('skip', !on); }); return node;
   };
-  const fill = () => list.replaceChildren(...s.items.map(row));
+  // Choosing several items to give them the same folder. "picked" holds their places in the list.
+  let picked = null;
+  const pickRow = (x, i) => {
+    const place = placeOptions(s.root).find(o => o.value === x.to)?.textContent.trim() || '', line = buyLine(x.name.trim() || 'Item', picked.has(i), on => { on ? picked.add(i) : picked.delete(i); showMove(); });
+    line.lastChild.append(el('small', { textContent: `${x.amount} · ${place}` })); return line;
+  };
+  const move = el('div', { className: 'movescan' }), showMove = () => {
+    if (!picked) return move.replaceChildren(el('div', { className: 'row' }, button('Move items', () => { picked = new Set(); fill(); }), pickMenu('Put all in…', options().map(o => ({ ...o, value: `to:${o.value}` })), v => { s.items.forEach(i => { i.to = v.slice(3); }); fill(); })));
+    const to = pickMenu('Move to…', options().map(o => ({ ...o, value: `to:${o.value}` })), v => { picked.forEach(i => { s.items[i].to = v.slice(3); }); picked = null; fill(); }); to.disabled = !picked.size;
+    move.replaceChildren(el('p', { className: 'muted', role: 'status', textContent: picked.size ? `${plural(picked.size, 'item')} chosen. Now choose the folder.` : 'Tap the items that belong in another folder.' }), el('div', { className: 'row' }, button('Cancel', () => { picked = null; fill(); }), to));
+  };
+  const fill = () => { showMove(); move.classList.toggle('on', !!picked); more.hidden = !!picked; list.replaceChildren(...s.items.map(picked ? pickRow : row)); };
+  const more = button('Add a missing item', () => addLine(), 'wide');
   const fallback = () => id !== s.root ? id : s.items.at(-1)?.to || '';
   split.append(s.items.length ? el('p', { className: 'muted', textContent: 'Fix anything that was read wrong, uncheck what you don’t want, and choose a folder for each item.' }) : el('p', { className: 'muted', textContent: 'No items could be read. Try again with a flatter, brighter picture, or add them yourself.' }), el('p', { className: 'scantotal' }, el('span', { textContent: 'Items total' }), itemsTotal), sums, useSum,
-    el('div', { className: 'row' }, pickMenu('Put all in…', options().map(o => ({ ...o, value: `to:${o.value}` })), v => { s.items.forEach(i => { i.to = v.slice(3); }); fill(); })), list,
-    button('Add a missing item', () => { s.items.push({ on: true, name: '', amount: '', kind: 'item', to: fallback() }); fill(); show(); list.lastChild.querySelector('input').focus(); }, 'wide'));
+    s.items.length ? move : '', list, more);
+  function addLine() { s.items.push({ on: true, name: '', amount: '', kind: 'item', to: fallback() }); fill(); show(); list.lastChild.querySelector('input').focus(); }
   whole.append(oneLabel, el('label', {}, 'Folder', menu(s.oneTo, 'Folder', v => { s.oneTo = v; })), el('p', { className: 'muted', textContent: 'The items are listed in its notes.' }));
   const keep = buyLine('Keep the receipt picture with these expenses', s.keep, on => { s.keep = on; });
   fill(); show();
-  $('view').replaceChildren(el('div', { className: 'top' }, button(`‹ ${folderOf(id).name}`, () => goUp(toFolder(id)))), el('h1', { textContent: 'Check the receipt' }),
-    el('div', { className: 'card pad' }, el('details', { className: 'scanpic' }, el('summary', { textContent: 'Show the picture' }), el('img', { src: s.url, alt: 'The receipt' })),
+  $('view').replaceChildren(...[el('div', { className: 'top' }, button(`‹ ${folderOf(id).name}`, () => goUp(toFolder(id)))), el('h1', { textContent: s.from ? 'Separate the items' : 'Check the receipt' }),
+    el('div', { className: 'card pad' }, s.url && el('details', { className: 'scanpic' }, el('summary', { textContent: 'Show the picture' }), el('img', { src: s.url, alt: 'The receipt' })),
       field('Store', { maxLength: 60 }, s.store, v => { s.store = v; }), field('Date', { type: 'date' }, s.date, v => { s.date = v; }), !s.dated && el('p', { className: 'muted', textContent: 'No date could be read, so this is today’s date.' }), totalLabel),
-    modes, el('div', { className: 'card pad' }, split, whole, keep), error, saveIt,
-    button('Don’t save this receipt', () => { if (confirm('Leave this receipt without saving it?')) { dropScan(); goUp(toFolder(id)); } }, 'danger wide'));
+    !s.from && modes, el('div', { className: 'card pad' }, split, whole, !(s.from && !s.url) && keep), error, saveIt,
+    button('Don’t save this receipt', () => { if (confirm('Leave this receipt without saving it?')) { dropScan(); goUp(toFolder(id)); } }, 'danger wide')].filter(Boolean));
 }
 async function storeScan(s, error, saveIt) {
   const store = s.store.trim(), picked = s.items.filter(i => i.on);
@@ -151,10 +174,11 @@ async function storeScan(s, error, saveIt) {
   const inside = new Set(withDescendants(folders, s.root)), same = i => notes.some(n => live(n) && n.expense && inside.has(n.folder) && n.expense.date === s.date && nameKey(n.title) === nameKey(i.name || 'Item') && toCents(n.expense.amount) === toCents(i.amount));
   if (list.every(same) && !confirm('This receipt looks like one you already saved. Save it again?')) return;
   saveIt.disabled = true; const now = Date.now(), { made, place } = placeMaker(s.root), photos = {};
-  if (s.keep) try { photos[newId()] = await shrinkPhoto(s.file, 2000); } catch { saveIt.disabled = false; error.textContent = 'The picture couldn’t be added. Uncheck “Keep the receipt picture” to save without it.'; return; }
+  const from = s.from && notes.find(n => n.id === s.from && live(n));
+  if (s.keep && !s.from) try { photos[newId()] = await shrinkPhoto(s.file, 2000); } catch { saveIt.disabled = false; error.textContent = 'The picture couldn’t be added. Uncheck “Keep the receipt picture” to save without it.'; return; }
   // All items share one copy of the picture. Lists show the newest first, so the receipt's first line gets the latest time.
-  const added = list.map((i, k) => ({ id: newId(), folder: place(i.to), title: i.name.trim() || 'Item', text: i.text, created: now + list.length - k, updated: now, deleted: 0, pinned: false, photos: Object.keys(photos), expense: { date: s.date, amount: i.amount.trim() } }));
-  if (!await save({ folders: [...made.values()], notes: added, photos })) { saveIt.disabled = false; error.textContent = 'That could not be saved. Your phone may be low on space.'; return; }
+  const added = list.map((i, k) => ({ id: newId(), folder: place(i.to), title: i.name.trim() || 'Item', text: i.text, created: now + list.length - k, updated: now, deleted: 0, pinned: false, photos: from && s.keep ? [...from.photos] : Object.keys(photos), expense: { date: s.date, amount: i.amount.trim() } }));
+  if (!await save({ folders: [...made.values()], notes: from ? [...added, { ...from, deleted: now, updated: now }] : added, photos })) { saveIt.disabled = false; error.textContent = 'That could not be saved. Your phone may be low on space.'; return; }
   const where = [...new Set(added.map(n => n.folder))].map(id => folderOf(id).name).join(', '), id = s.folder;
   dropScan(); goUp(toFolder(id)); alert(`Saved ${plural(added.length, 'expense')} in ${where}.`);
 }
