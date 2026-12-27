@@ -31,7 +31,7 @@ const MANUAL = [
     'Open the Gifts folder and tap **Add gift**. Fill in the date, name, cash amount or gift item, and notes. Add pictures if you like, then tap **Done**.',
     'The newest date is at the top. Tap a row to see, change or delete a gift.']],
   ['Expenses', [
-    'Open the Expenses folder and tap **New expense type** for each kind of expense, such as Groceries or Car.',
+    'Open the Expenses folder and tap **New expense type**. Choose Clothing/Shoes, Food, Gift, Household or Snacks, or **My own type…** to name your own. Every type works the same way.',
     'Tap **Add expense** and fill in the date, item, amount and notes. Add a picture of the receipt if you like, then tap **Done**.',
     'Tap **Summary** for weekly, monthly or yearly totals. Weeks run from Sunday to Saturday.',
     'An expense without a date or a correct amount isn’t counted in the totals.']],

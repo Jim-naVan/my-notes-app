@@ -77,10 +77,18 @@ function readyFolder({ name: start, on, notes: titles = [], about }) {
     return save({ folders: [{ id, name, parent: null, color, ...on }], notes: titles.map(title => ({ id: newId(), folder: id, title, text: '', created: now, updated: now, deleted: 0, pinned: false, photos: [] })) });
   }, about);
 }
-function folderMenu() {
-  const menu = el('select', { className: 'menu', ariaLabel: 'New folder', onchange: () => { const pick = menu.value; menu.value = ''; if (pick === 'own') newFolder(null); else if (pick) readyFolder(READY[pick]); } },
-    el('option', { value: '', textContent: 'New folder', disabled: true, hidden: true }), ...READY.map((x, i) => el('option', { value: i, textContent: x.name })), el('option', { value: 'own', textContent: 'My own folder…' }));
+// A drop-down that looks like a button: always shows its label, and runs "pick" with the chosen value.
+function pickMenu(label, options, pick) {
+  const menu = el('select', { className: label.length > 12 ? 'menu long' : 'menu', ariaLabel: label, onchange: () => { const v = menu.value; menu.value = ''; if (v) pick(v); } },
+    el('option', { value: '', textContent: label, disabled: true, hidden: true }), ...options.map(o => el('option', o)));
   menu.value = ''; return menu;
+}
+const folderMenu = () => pickMenu('New folder', [...READY.map((x, i) => ({ value: i, textContent: x.name })), { value: 'own', textContent: 'My own folder…' }], v => v === 'own' ? newFolder(null) : readyFolder(READY[v]));
+// Types of expense are folders with the same features as the expense folder they are in.
+const TYPES = ['Clothing/Shoes', 'Food', 'Gift', 'Household', 'Snacks'];
+function typeMenu(parent) {
+  const have = new Set(subfolders(folders, parent).map(f => plain(f.name).trim())), add = name => nameForm('New expense type', name, colorOf(folderOf(parent)), (name, color) => save({ folders: [{ id: newId(), name, parent, color, expenses: true }] }));
+  return pickMenu('New expense type', [...TYPES.map(t => { const there = have.has(plain(t)); return { value: t, disabled: there, textContent: there ? `${t} (already added)` : t }; }), { value: 'own', textContent: 'My own type…' }], v => add(v === 'own' ? '' : v));
 }
 function folderOptions(f) {
   showDialog(el('h2', { textContent: f.name }), el('div', { className: 'stack' },
@@ -227,7 +235,7 @@ function drawFolder(id) {
   const up = f && el('nav', { className: 'crumbs', ariaLabel: 'Folder path' }, ...[null, ...pathTo(folders, id).slice(0, -1)].flatMap((x, i) => [i ? '›' : '', button(x ? x.name : '‹ All notes', () => goUp(toFolder(x && x.id)))]));
   const gone = notes.filter(n => n.deleted), buying = buyCount(id);
   $('view').replaceChildren(...[up, el('h1', {}, f && folderIcon(f), f ? f.name : 'My Notes'), find,
-    spending ? button('Add expense', () => addExpense(id), 'primary wide') : gifting && button('Add gift', () => newNote(id, 'gift'), 'primary wide'), el('div', { className: 'row' }, button('New note', () => newNote(id), listing ? '' : 'primary'), f ? button(spending ? 'New expense type' : 'New sub-folder', () => newFolder(id)) : folderMenu()),
+    spending ? button('Add expense', () => addExpense(id), 'primary wide') : gifting && button('Add gift', () => newNote(id, 'gift'), 'primary wide'), el('div', { className: 'row' }, button('New note', () => newNote(id), listing ? '' : 'primary'), spending ? typeMenu(id) : f ? button('New sub-folder', () => newFolder(id)) : folderMenu()),
     (buying > 0 || checksOn(folders, id)) && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go(toToday(id)) }, icon(BAG), el('span', {}, el('b', { textContent: TODAY }), buying ? buyText(buying) : el('small', { textContent: 'Nothing checked yet' })))),
     spending && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item total', onclick: () => go(toSummary(id)) }, icon(CHART), el('span', {}, el('b', { textContent: 'Summary' }), el('small', { textContent: `${money(spentNow(id, 'week'))} this week · ${money(spentNow(id, 'month'))} this month` })))), ...(spending ? [list, table] : [table, list]),
     f && el('div', { className: 'row' }, button('Folder name, color, move or delete', () => folderOptions(f))),
