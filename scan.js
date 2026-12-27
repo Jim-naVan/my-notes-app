@@ -106,40 +106,46 @@ function drawScan(id) {
   const s = scan, options = () => placeOptions(s.root);
   const menu = (value, label, change) => { const m = el('select', { ariaLabel: label, onchange: () => change(m.value) }, ...options().map(o => el('option', o))); m.value = value; return m; };
   const field = (label, props, value, change) => { const i = el('input', { ...props, value, autocomplete: 'off', oninput: () => { change(i.value); show(); } }); return el('label', {}, label, i); };
+  // The total read from the receipt can be corrected. "One expense" uses it, until an item is changed: then it follows the items.
+  const itemsTotal = el('b'), totalLabel = field('Receipt total ($)', { inputMode: 'text', maxLength: 20, placeholder: 'Not found' }, s.total === null ? '' : centsText(s.total), v => { s.total = toCents(v); s.edited = false; }), totalBox = totalLabel.querySelector('input');
+  const useSum = button('', () => { s.total = s.items.reduce((t, i) => t + (toCents(i.amount) || 0), 0); totalBox.value = centsText(s.total); show(); }, 'wide');
   const list = el('div', { className: 'scanlist' }), sums = el('p', { className: 'scansum', role: 'status' }), error = el('p', { className: 'error', role: 'alert' }), split = el('div'), whole = el('div'), modes = el('div', { className: 'segments', role: 'group', ariaLabel: 'Save as' });
+  const oneLabel = field('Amount ($)', { inputMode: 'text', maxLength: 20, placeholder: '0.00' }, s.oneAmount || '', v => { s.oneAmount = v; s.oneTyped = true; }), oneBox = oneLabel.querySelector('input');
   const saveIt = button('', () => storeScan(s, error, saveIt), 'primary wide');
   const show = () => {
     const cents = s.items.map(i => toCents(i.amount)), all = cents.reduce((t, c) => t + (c || 0), 0), on = s.items.filter(i => i.on), chosen = s.items.reduce((t, x, i) => t + (x.on ? cents[i] || 0 : 0), 0);
     const bad = s.items.some((x, i) => x.on && cents[i] === null), off = s.total !== null && all !== s.total; error.textContent = '';
+    itemsTotal.textContent = money(chosen); useSum.hidden = bad || !off; useSum.textContent = `Change the receipt total to ${money(all)}`;
+    if (!s.oneTyped) oneBox.value = s.oneAmount = centsText(s.edited || s.total === null ? chosen : s.total);
     sums.className = `scansum${off || s.total === null ? ' off' : ''}`;
     sums.textContent = bad ? 'An amount isn’t a number. Enter it like 12.50.' : s.total === null ? `The items add up to ${money(all)}. No total was found on the receipt, so please compare the amounts with the picture.`
-      : off ? `The items add up to ${money(all)}, but the receipt’s total is ${money(s.total)}. Look for a wrong amount or a missing item.` : `✓ The items add up to the receipt’s total, ${money(s.total)}.`;
+      : off ? `The items add up to ${money(all)}, but the receipt’s total is ${money(s.total)}. Look for a wrong amount or a missing item, or change the total if you meant to.` : `✓ The items add up to the receipt’s total, ${money(s.total)}.`;
     split.hidden = s.one; whole.hidden = !s.one;
     saveIt.textContent = s.one ? 'Save 1 expense' : `Save ${plural(on.length, 'expense')} · ${money(chosen)}`; saveIt.disabled = !s.one && (!on.length || bad);
     modes.replaceChildren(...[[false, 'Separate items'], [true, 'One expense']].map(([v, t]) => { const b = button(t, () => { s.one = v; show(); [...modes.children].find(x => x.textContent === t).focus(); }); b.setAttribute('aria-pressed', s.one === v); return b; }));
   };
   const row = x => {
-    const name = el('input', { value: x.name, maxLength: 200, placeholder: 'Item', ariaLabel: 'Item', autocomplete: 'off', oninput: () => { x.name = name.value; } }), amount = el('input', { value: x.amount, inputMode: 'text', maxLength: 20, placeholder: '0.00', ariaLabel: 'Amount', className: 'amount', autocomplete: 'off', oninput: () => { x.amount = amount.value; amount.classList.toggle('wrong', toCents(x.amount) === null); show(); } });
+    const name = el('input', { value: x.name, maxLength: 200, placeholder: 'Item', ariaLabel: 'Item', autocomplete: 'off', oninput: () => { x.name = name.value; } }), amount = el('input', { value: x.amount, inputMode: 'text', maxLength: 20, placeholder: '0.00', ariaLabel: 'Amount', className: 'amount', autocomplete: 'off', oninput: () => { x.amount = amount.value; amount.classList.toggle('wrong', toCents(x.amount) === null); s.edited = true; show(); } });
     const box = el('span', { className: 'box', ariaHidden: 'true' }), check = el('button', { type: 'button', className: 'line', ariaLabel: 'Save this item' }, box), node = el('div', { className: 'scanrow' }, check, name, menu(x.to, 'Folder', v => { x.to = v; }), amount);
-    checkable(check, x.on, on => { x.on = on; show(); }, on => { box.textContent = on ? '✓' : ''; node.classList.toggle('skip', !on); }); return node;
+    checkable(check, x.on, on => { x.on = on; s.edited = true; show(); }, on => { box.textContent = on ? '✓' : ''; node.classList.toggle('skip', !on); }); return node;
   };
   const fill = () => list.replaceChildren(...s.items.map(row));
   const fallback = () => id !== s.root ? id : s.items.at(-1)?.to || '';
-  split.append(s.items.length ? el('p', { className: 'muted', textContent: 'Fix anything that was read wrong, uncheck what you don’t want, and choose a folder for each item.' }) : el('p', { className: 'muted', textContent: 'No items could be read. Try again with a flatter, brighter picture, or add them yourself.' }), sums,
+  split.append(s.items.length ? el('p', { className: 'muted', textContent: 'Fix anything that was read wrong, uncheck what you don’t want, and choose a folder for each item.' }) : el('p', { className: 'muted', textContent: 'No items could be read. Try again with a flatter, brighter picture, or add them yourself.' }), el('p', { className: 'scantotal' }, el('span', { textContent: 'Items total' }), itemsTotal), sums, useSum,
     el('div', { className: 'row' }, pickMenu('Put all in…', options().map(o => ({ ...o, value: `to:${o.value}` })), v => { s.items.forEach(i => { i.to = v.slice(3); }); fill(); })), list,
     button('Add a missing item', () => { s.items.push({ on: true, name: '', amount: '', kind: 'item', to: fallback() }); fill(); show(); list.lastChild.querySelector('input').focus(); }, 'wide'));
-  whole.append(field('Amount ($)', { inputMode: 'decimal', maxLength: 20, placeholder: '0.00' }, s.oneAmount ??= centsText(s.total ?? s.items.reduce((t, i) => t + (toCents(i.amount) || 0), 0)), v => { s.oneAmount = v; }), el('label', {}, 'Folder', menu(s.oneTo, 'Folder', v => { s.oneTo = v; })), el('p', { className: 'muted', textContent: 'The items are listed in its notes.' }));
+  whole.append(oneLabel, el('label', {}, 'Folder', menu(s.oneTo, 'Folder', v => { s.oneTo = v; })), el('p', { className: 'muted', textContent: 'The items are listed in its notes.' }));
   const keep = buyLine('Keep the receipt picture with these expenses', s.keep, on => { s.keep = on; });
   fill(); show();
   $('view').replaceChildren(el('div', { className: 'top' }, button(`‹ ${folderOf(id).name}`, () => goUp(toFolder(id)))), el('h1', { textContent: 'Check the receipt' }),
     el('div', { className: 'card pad' }, el('details', { className: 'scanpic' }, el('summary', { textContent: 'Show the picture' }), el('img', { src: s.url, alt: 'The receipt' })),
-      field('Store', { maxLength: 60 }, s.store, v => { s.store = v; }), field('Date', { type: 'date' }, s.date, v => { s.date = v; }), !s.dated && el('p', { className: 'muted', textContent: 'No date could be read, so this is today’s date.' })),
+      field('Store', { maxLength: 60 }, s.store, v => { s.store = v; }), field('Date', { type: 'date' }, s.date, v => { s.date = v; }), !s.dated && el('p', { className: 'muted', textContent: 'No date could be read, so this is today’s date.' }), totalLabel),
     modes, el('div', { className: 'card pad' }, split, whole, keep), error, saveIt,
     button('Don’t save this receipt', () => { if (confirm('Leave this receipt without saving it?')) { dropScan(); goUp(toFolder(id)); } }, 'danger wide'));
 }
 async function storeScan(s, error, saveIt) {
   const store = s.store.trim(), picked = s.items.filter(i => i.on);
-  const list = s.one ? [{ name: store || 'Receipt', amount: s.oneAmount, to: s.oneTo, text: s.items.filter(i => i.name.trim() || i.amount.trim()).map(i => `${i.name.trim() || 'Item'} ${i.amount.trim()}`).join('\n') }] : picked.map(i => ({ ...i, text: store }));
+  const list = s.one ? [{ name: store || 'Receipt', amount: s.oneAmount, to: s.oneTo, text: s.items.filter(i => i.on && (i.name.trim() || i.amount.trim())).map(i => `${i.name.trim() || 'Item'} ${i.amount.trim()}`).join('\n') }] : picked.map(i => ({ ...i, text: store }));
   if (list.some(i => toCents(i.amount) === null)) { error.textContent = 'Enter the amount as a number, like 12.50.'; return; }
   if (!s.date) { error.textContent = 'Choose the date first.'; return; }
   const inside = new Set(withDescendants(folders, s.root)), same = i => notes.some(n => live(n) && n.expense && inside.has(n.folder) && n.expense.date === s.date && nameKey(n.title) === nameKey(i.name || 'Item') && toCents(n.expense.amount) === toCents(i.amount));
