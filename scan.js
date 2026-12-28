@@ -131,6 +131,12 @@ function openScan(id, file, found, from) { // from: the saved expense that is be
 const centsText = c => money(c).replace(/[$,]/g, '');
 function dropScan() { if (scan?.url) URL.revokeObjectURL(scan.url); scan = null; }
 
+// The checked items by the folder they go to: [{ to, items, cents }].
+function scanGroups(s) {
+  const by = new Map(); for (const i of s.items) if (i.on) by.set(i.to, [...(by.get(i.to) || []), i]);
+  return [...by].map(([to, items]) => ({ to, items, cents: items.reduce((t, i) => t + (toCents(i.amount) || 0), 0) }));
+}
+const placeName = (root, to) => placeOptions(root).find(o => o.value === to)?.textContent.trim() || folderOf(root).name;
 function drawScan(id) {
   if (!scan || scan.folder !== id) return location.replace(toFolder(id));
   const s = scan, options = () => placeOptions(s.root);
@@ -141,6 +147,9 @@ function drawScan(id) {
   const useSum = button('', () => { s.total = s.items.reduce((t, i) => t + (toCents(i.amount) || 0), 0); totalBox.value = centsText(s.total); show(); }, 'wide');
   const list = el('div', { className: 'scanlist' }), sums = el('p', { className: 'scansum', role: 'status' }), error = el('p', { className: 'error', role: 'alert' }), split = el('div'), whole = el('div'), modes = el('div', { className: 'segments', role: 'group', ariaLabel: 'Save as' });
   const oneLabel = field('Amount ($)', { inputMode: 'text', maxLength: 20, placeholder: '0.00' }, s.oneAmount || '', v => { s.oneAmount = v; s.oneTyped = true; }), oneBox = oneLabel.querySelector('input');
+  const allTo = v => { s.items.forEach(i => { i.to = v; }); s.oneTo = v; fill(); };
+  const oneMenu = menu(s.oneTo, 'Folder', allTo), oneFolder = el('label', {}, 'Folder', oneMenu), goes = el('div', { className: 'card pad goes' });
+  const severalBox = el('div', {}, el('p', { textContent: 'Your items go to different folders, so each folder gets one expense with its own items and total.' }), el('div', { className: 'row' }, pickMenu('Put all in one folder…', options().map(o => ({ ...o, value: `to:${o.value}` })), v => allTo(v.slice(3)))));
   const saveIt = button('', () => storeScan(s, error, saveIt), 'primary wide');
   const show = () => {
     const cents = s.items.map(i => toCents(i.amount)), all = cents.reduce((t, c) => t + (c || 0), 0), on = s.items.filter(i => i.on), chosen = s.items.reduce((t, x, i) => t + (x.on ? cents[i] || 0 : 0), 0);
@@ -151,12 +160,16 @@ function drawScan(id) {
     sums.textContent = bad ? 'An amount isn’t a number. Enter it like 12.50.' : s.total === null ? `The items add up to ${money(all)}. No total was found on the receipt, so please compare the amounts with the picture.`
       : off ? `The items add up to ${money(all)}, but the receipt’s total is ${money(s.total)}. Look for a wrong amount or a missing item, or change the total if you meant to.` : `✓ The items add up to the receipt’s total, ${money(s.total)}.`;
     split.hidden = s.one; whole.hidden = !s.one;
-    saveIt.textContent = s.one ? 'Save 1 expense' : `Save ${plural(on.length, 'expense')} · ${money(chosen)}`; saveIt.disabled = !s.one && (!on.length || bad);
+    // With items for different folders, "One expense" means one for each folder, with only its own items.
+    const groups = scanGroups(s), several = s.one && groups.length > 1; if (groups.length === 1) s.oneTo = groups[0].to;
+    oneLabel.hidden = oneFolder.hidden = several; oneMenu.value = s.oneTo; severalBox.hidden = !several;
+    goes.hidden = !groups.length || (s.one && !several); goes.replaceChildren(el('b', { textContent: 'When you tap Save, this goes to:' }), ...groups.map(g => el('p', { className: 'mateleft' }, el('span', { textContent: `${placeName(s.root, g.to)} (${plural(g.items.length, 'item')})` }), el('b', { textContent: money(g.cents) }))));
+    saveIt.textContent = several ? `Save ${groups.length} expenses · ${money(chosen)}` : s.one ? 'Save 1 expense' : `Save ${plural(on.length, 'expense')} · ${money(chosen)}`; saveIt.disabled = (!s.one || several) && (!on.length || bad);
     modes.replaceChildren(...[[false, 'Separate items'], [true, 'One expense']].map(([v, t]) => { const b = button(t, () => { s.one = v; show(); [...modes.children].find(x => x.textContent === t).focus(); }); b.setAttribute('aria-pressed', s.one === v); return b; }));
   };
   const row = x => {
     const name = el('input', { value: x.name, maxLength: 200, placeholder: 'Item', ariaLabel: 'Item', autocomplete: 'off', oninput: () => { x.name = name.value; } }), amount = el('input', { value: x.amount, inputMode: 'text', maxLength: 20, placeholder: '0.00', ariaLabel: 'Amount', className: 'amount', autocomplete: 'off', oninput: () => { x.amount = amount.value; amount.classList.toggle('wrong', toCents(x.amount) === null); s.edited = true; show(); } });
-    const box = el('span', { className: 'box', ariaHidden: 'true' }), check = el('button', { type: 'button', className: 'line', ariaLabel: 'Save this item' }, box), node = el('div', { className: 'scanrow' }, check, name, menu(x.to, 'Folder', v => { x.to = v; }), amount);
+    const box = el('span', { className: 'box', ariaHidden: 'true' }), check = el('button', { type: 'button', className: 'line', ariaLabel: 'Save this item' }, box), node = el('div', { className: 'scanrow' }, check, name, menu(x.to, 'Folder', v => { x.to = v; show(); }), amount);
     checkable(check, x.on, on => { x.on = on; s.edited = true; show(); }, on => { box.textContent = on ? '✓' : ''; node.classList.toggle('skip', !on); }); return node;
   };
   // Choosing several items to give them the same folder. "picked" holds their places in the list.
@@ -170,24 +183,26 @@ function drawScan(id) {
     const to = pickMenu('Move to…', options().map(o => ({ ...o, value: `to:${o.value}` })), v => { picked.forEach(i => { s.items[i].to = v.slice(3); }); picked = null; fill(); }); to.disabled = !picked.size;
     move.replaceChildren(el('p', { className: 'muted', role: 'status', textContent: picked.size ? `${plural(picked.size, 'item')} chosen. Now choose the folder.` : 'Tap the items that belong in another folder.' }), el('div', { className: 'row' }, button('Cancel', () => { picked = null; fill(); }), to));
   };
-  const fill = () => { showMove(); move.classList.toggle('on', !!picked); more.hidden = !!picked; list.replaceChildren(...s.items.map(picked ? pickRow : row)); };
+  const fill = () => { show(); showMove(); move.classList.toggle('on', !!picked); more.hidden = !!picked; list.replaceChildren(...s.items.map(picked ? pickRow : row)); };
   const more = button('Add a missing item', () => addLine(), 'wide');
   const fallback = () => id !== s.root ? id : s.items.at(-1)?.to || '';
   split.append(s.items.length ? el('p', { className: 'muted', textContent: 'Fix anything that was read wrong, uncheck what you don’t want, and choose a folder for each item.' }) : el('p', { className: 'muted', textContent: 'No items could be read. Try again with a flatter, brighter picture, or add them yourself.' }), el('p', { className: 'scantotal' }, el('span', { textContent: 'Items total' }), itemsTotal), sums, useSum,
     s.items.length ? move : '', list, more);
   function addLine() { s.items.push({ on: true, name: '', amount: '', kind: 'item', to: fallback() }); fill(); show(); list.lastChild.querySelector('input').focus(); }
-  whole.append(oneLabel, el('label', {}, 'Folder', menu(s.oneTo, 'Folder', v => { s.oneTo = v; })), el('p', { className: 'muted', textContent: 'The items are listed in its notes.' }));
+  whole.append(oneLabel, oneFolder, severalBox, el('p', { className: 'muted', textContent: 'The items are listed in the notes.' }));
   const keep = buyLine('Keep the receipt picture with these expenses', s.keep, on => { s.keep = on; });
   fill(); show();
   $('view').replaceChildren(...[el('div', { className: 'top' }, button(`‹ ${folderOf(id).name}`, () => goUp(toFolder(id)))), el('h1', { textContent: s.from ? 'Separate the items' : 'Check the receipt' }),
     el('div', { className: 'card pad' }, s.url && el('details', { className: 'scanpic' }, el('summary', { textContent: 'Show the picture' }), el('img', { src: s.url, alt: 'The receipt' })),
       field('Store', { maxLength: 60 }, s.store, v => { s.store = v; }), field('Date', { type: 'date' }, s.date, v => { s.date = v; }), !s.dated && el('p', { className: 'muted', textContent: 'No date could be read, so this is today’s date.' }), totalLabel),
-    !s.from && modes, el('div', { className: 'card pad' }, split, whole, !(s.from && !s.url) && keep), error, saveIt,
+    !s.from && modes, el('div', { className: 'card pad' }, split, whole, !(s.from && !s.url) && keep), goes, error, saveIt,
     button('Don’t save this receipt', () => { if (confirm('Leave this receipt without saving it?')) { dropScan(); goUp(toFolder(id)); } }, 'danger wide')].filter(Boolean));
 }
 async function storeScan(s, error, saveIt) {
   const store = s.store.trim(), picked = s.items.filter(i => i.on);
-  const list = s.one ? [{ name: store || 'Receipt', amount: s.oneAmount, to: s.oneTo, text: s.items.filter(i => i.on && (i.name.trim() || i.amount.trim())).map(i => `${i.name.trim() || 'Item'} ${i.amount.trim()}`).join('\n') }] : picked.map(i => ({ ...i, text: store }));
+  const asText = items => items.filter(i => i.name.trim() || i.amount.trim()).map(i => `${i.name.trim() || 'Item'} ${i.amount.trim()}`).join('\n'), groups = scanGroups(s);
+  if (s.one && groups.length > 1 && picked.some(i => toCents(i.amount) === null)) { error.textContent = 'An amount isn’t a number. Enter it like 12.50.'; return; }
+  const list = s.one && groups.length > 1 ? groups.map(g => ({ name: store || 'Receipt', amount: centsText(g.cents), to: g.to, text: asText(g.items) })) : s.one ? [{ name: store || 'Receipt', amount: s.oneAmount, to: s.oneTo, text: asText(picked) }] : picked.map(i => ({ ...i, text: store }));
   if (list.some(i => toCents(i.amount) === null)) { error.textContent = 'Enter the amount as a number, like 12.50.'; return; }
   if (!s.date) { error.textContent = 'Choose the date first.'; return; }
   const inside = new Set(withDescendants(folders, s.root)), same = i => notes.some(n => live(n) && n.expense && inside.has(n.folder) && n.expense.date === s.date && nameKey(n.title) === nameKey(i.name || 'Item') && toCents(n.expense.amount) === toCents(i.amount));

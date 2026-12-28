@@ -267,9 +267,9 @@ function drawFolder(id) {
   const up = f && el('nav', { className: 'crumbs', ariaLabel: 'Folder path' }, ...[null, ...pathTo(folders, id).slice(0, -1)].flatMap((x, i) => [i ? '›' : '', button(x ? x.name : '‹ All notes', () => goUp(toFolder(x && x.id)))]));
   const gone = notes.filter(n => n.deleted), buying = buyCount(id);
   $('view').replaceChildren(...[up, el('h1', {}, f && folderIcon(f), f ? f.name : 'My Notes'), find,
-    spending ? button('Add expense', () => addExpense(id), 'primary wide') : gifting && button('Add gift', () => newNote(id, 'gift'), 'primary wide'), spending && button(scan?.folder === id ? 'Finish checking your receipt' : 'Scan receipt', () => scan?.folder === id ? go(`#/scan/${id}`) : startScan(id), 'wide'),
+    spending ? button('Add expense', () => addExpense(id), 'primary wide') : gifting && button('Add gift', () => newNote(id, 'gift'), 'primary wide'), spending && button(scan ? 'Finish checking your receipt (not saved yet)' : 'Scan receipt', () => scan ? go(`#/scan/${scan.folder}`) : startScan(id), 'wide'),
     el('div', { className: 'row' }, button('New note', () => newNote(id), listing ? '' : 'primary'), spending ? typeMenu(id) : f ? button('New sub-folder', () => newFolder(id)) : folderMenu()),
-    !f && button(scan ? 'Finish checking your receipt' : 'Scan receipt', scanFromHome, 'wide'),
+    !f && button(scan ? 'Finish checking your receipt (not saved yet)' : 'Scan receipt', scanFromHome, 'wide'),
     (buying > 0 || checksOn(folders, id)) && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go(toToday(id)) }, icon(BAG), el('span', {}, el('b', { textContent: TODAY }), buying ? buyText(buying) : el('small', { textContent: 'Nothing checked yet' })))),
     spending && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item total', onclick: () => go(toSummary(id)) }, icon(CHART), el('span', {}, el('b', { textContent: 'Summary' }), el('small', { textContent: `${money(spentNow(id, 'week'))} this week · ${money(spentNow(id, 'month'))} this month` })))), ...(spending ? [list, table] : [table, list]),
     f && el('div', { className: 'row' }, button('Folder name, color, move or delete', () => folderOptions(f))),
