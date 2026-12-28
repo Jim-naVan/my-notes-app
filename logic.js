@@ -94,6 +94,8 @@ const checkedLinesIn = n => itemsIn(n).filter(l => n.checkedLines?.includes(l));
 const nameOf = (n, photo) => (Object.hasOwn(n.names || {}, photo) && n.names[photo]) || '';
 const withoutPhoto = (n, photo) => ({ photos: n.photos.filter(p => p !== photo), ...(n.checked ? { checked: n.checked.filter(p => p !== photo) } : {}),
   ...(n.names ? { names: Object.fromEntries(Object.entries(n.names).filter(([p]) => p !== photo)) } : {}) });
+// A new picture in place of an old one keeps its place, name and check.
+const swapPhoto = (n, old, photo) => { const swap = p => p === old ? photo : p; return { photos: n.photos.map(swap), ...(n.checked ? { checked: n.checked.map(swap) } : {}), ...(n.names ? { names: Object.fromEntries(Object.entries(n.names).map(([p, v]) => [swap(p), v])) } : {}) }; };
 const buyTotal = n => checkedIn(n).length + checkedLinesIn(n).length;
 const withCheck = (n, line, key, on) => { // the changed part of the note, for a typed line or a picture
   const rest = (line ? checkedLinesIn(n) : checkedIn(n)).filter(x => x !== key), next = on ? [...rest, key] : rest;
@@ -138,4 +140,4 @@ function merge(folders, notes, backup) {
   const haveF = new Set(folders.map(f => f.id)), haveN = new Map(notes.map(n => [n.id, n]));
   return { folders: backup.folders.filter(f => !haveF.has(f.id)), added: backup.notes.filter(n => !haveN.has(n.id)), updated: backup.notes.filter(n => haveN.has(n.id) && n.updated > haveN.get(n.id).updated) };
 }
-if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, itemsIn, checkedLinesIn, buyTotal, withCheck, nameOf, withoutPhoto, toBuy, giftsOn, giftsIn, giftWhat, nameKey, expensesOn, recordsIn, toCents, money, amountText, periodOf, summary, listedIn };
+if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, itemsIn, checkedLinesIn, buyTotal, withCheck, nameOf, withoutPhoto, swapPhoto, toBuy, giftsOn, giftsIn, giftWhat, nameKey, expensesOn, recordsIn, toCents, money, amountText, periodOf, summary, listedIn };

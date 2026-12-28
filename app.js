@@ -364,12 +364,27 @@ function drawNote(id) {
   const grow = () => { const y = scrollY; text.style.height = 'auto'; text.style.height = `${text.scrollHeight}px`; if (scrollY !== y) scrollTo(0, y); };
   const kind = note.gift ? 'gift' : note.expense ? 'expense' : ''; // what this entry is; plain notes have no kind
   const checking = () => !kind && checksOn(folders, note.folder);
+  const replace = old => {
+    const swap = async file => {
+      state.textContent = 'Replacing picture…';
+      try {
+        const p = await shrinkPhoto(file), pid = newId(); await flush();
+        const next = { ...note, ...swapPhoto(note, old, pid), updated: Date.now() };
+        if (!await save({ notes: [next], photos: { [pid]: p }, dropPhotos: [old] })) throw 0;
+        Object.assign(note, swapPhoto(note, old, pid), { updated: next.updated }); await save({ notes: [{ ...note }] }); // keeps anything typed meanwhile
+        state.textContent = 'Saved'; showPics();
+      } catch { state.textContent = ''; alert('The picture couldn’t be replaced. The old one is still there.'); }
+    };
+    const files = ['camera', 'gallery'].map(kind => el('input', { type: 'file', accept: 'image/*', hidden: true, id: `replace-${kind}`, ...(kind === 'camera' ? { capture: 'environment' } : {}), onchange: x => { const f = x.target.files[0]; if (f) { $('dialog').close(); e.adding = swap(f); } } }));
+    showDialog(el('h2', { textContent: `Replace ${nameOf(note, old) || 'picture'}` }), checking() && el('p', { className: 'muted', textContent: 'The name and check mark stay the same.' }),
+      el('div', { className: 'stack' }, button('Take photo', () => files[0].click(), 'primary'), button('Choose a picture', () => files[1].click())), ...files, el('div', { className: 'row' }, button('Cancel', () => $('dialog').close())));
+  };
   const pics = el('div'), showPics = () => {
     const checks = checking(); pics.className = checks ? 'pics checks' : 'pics';
     pics.replaceChildren(...note.photos.map((p, i) => {
       const view = pictureButton(p, i, () => viewPhoto(p, async gone => {
         touched(withoutPhoto(note, gone)); await flush(); await save({ dropPhotos: [gone] }); showPics();
-      }), checks);
+      }, replace), checks);
       return checks ? buyTile(view, i, checkedIn(note).includes(p), setCheck(false, p), nameOf(note, p), v => touched({ names: { ...note.names, [p]: v.trim() } })) : view;
     }));
   };
@@ -469,7 +484,7 @@ function drawNote(id) {
 }
 // Full-size pictures, one per page of a strip that is swiped sideways. It follows the pictures on the screen behind it,
 // including their names and check boxes. Only the picture in view and its neighbors are loaded.
-function viewPhoto(id, remove) {
+function viewPhoto(id, remove, replace) {
   const shots = [...$('view').querySelectorAll('button[data-photo]')], strip = $('viewer-strip'), urls = new Map(); let at = -1;
   const slides = shots.map(() => el('div', { className: 'slide' }, el('img', { alt: '' })));
   const load = async i => {
@@ -506,7 +521,9 @@ function viewPhoto(id, remove) {
   $('viewer').onkeydown = k => { if (k.key === 'ArrowLeft' || k.key === 'ArrowRight') { k.preventDefault(); move(k.key === 'ArrowLeft' ? -1 : 1); } };
   $('viewer-check').onclick = () => { check()?.click(); caption(); };
   $('viewer').onclose = () => { strip.onscroll = null; for (const k of [...urls.keys()]) unload(k); strip.replaceChildren(); };
-  $('viewer-remove').hidden = !remove;
+  $('viewer-remove').hidden = !remove; const other = $('viewer-replace'); // missing for a moment if an update has only partly arrived
+  if (other) other.hidden = !replace;
+  if (other) other.onclick = () => { const old = shots[at].dataset.photo; $('viewer').close(); replace(old); };
   $('viewer-remove').onclick = () => { const gone = shots[at].dataset.photo; if (confirm('Remove this picture from the note?')) { $('viewer').close(); remove(gone); } };
 }
 $('viewer-close').onclick = () => $('viewer').close();

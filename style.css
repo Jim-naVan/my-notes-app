@@ -80,3 +80,4 @@ label select{padding-right:40px;background-image:linear-gradient(45deg,transpare
 .gifts tfoot th,.gifts tfoot td{border-top:2px solid var(--axis);padding:10px 5px;font-weight:700;font-size:inherit;color:var(--ink)}
 .gifts .daysum,.gifts tbody .daysum:nth-child(odd){background:var(--page);cursor:default}.gifts .daysum th{width:auto;padding:10px 8px;font-size:inherit;color:var(--ink);border-top:1px solid var(--axis)}.daysum div{display:flex;justify-content:space-between;gap:10px}.daysum b{white-space:nowrap;font-variant-numeric:tabular-nums}.daysum button{width:100%;margin-top:8px;font-size:16px;font-weight:400;background:var(--surface)}
 .goes .mateleft{margin:8px 0 0}
+#viewer .row{gap:8px}#viewer .row button{min-width:0;padding:8px 4px}

@@ -18,6 +18,7 @@ const MANUAL = [
   ['Pictures', [
     'Open a note and tap **Take photo** or **Add picture**.',
     'Tap a picture to see it large. Swipe left or right, or tap ‹ and ›, to see the others.',
+    'To change a picture, open it large, tap **Replace**, then take a photo or choose another one. Its name, place and check mark stay the same. The old picture can’t be brought back.',
     'To delete a picture, open it large and tap **Remove**. Removed pictures can’t be brought back.',
     'The app keeps its own smaller copy, so deleting the photo from your phone’s photo library doesn’t affect the app.']],
   ['Food Shopping List', [
