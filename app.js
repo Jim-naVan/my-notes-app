@@ -115,7 +115,7 @@ async function deleteFolder(f) {
 const folderIcon = f => { const i = icon(FOLDER); i.classList.add('folder', `c-${colorOf(f)}`); return i; };
 const buyCount = id => toBuy(folders, notes, id).reduce((sum, n) => sum + buyTotal(n), 0);
 const buyText = count => count > 0 && el('small', { className: 'buy', textContent: `✓ ${count} to buy` });
-const folderRow = (f, sub) => el('button', { type: 'button', className: 'item', onclick: () => go(toFolder(f.id)) }, folderIcon(f), el('span', {}, el('b', { textContent: f.name }), sub && el('small', { textContent: sub }), buyText(buyCount(f.id))), el('span', { className: 'count', textContent: countIn(folders, notes, f.id) }));
+const folderRow = (f, sub) => el('button', { type: 'button', className: expensesOn(folders, f.id) ? 'item total' : 'item', onclick: () => go(toFolder(f.id)) }, folderIcon(f), el('span', {}, el('b', { textContent: f.name }), sub && el('small', { textContent: sub }), buyText(buyCount(f.id))), el('span', { className: 'count', textContent: countIn(folders, notes, f.id) }));
 function noteRow(n, sub, onclick = () => go(`#/n/${n.id}`)) {
   const text = snippet(n), img = n.photos.length ? el('img', { alt: '' }) : null;
   if (img) thumbURL(n.photos[0]).then(u => { if (u) img.src = u; });
@@ -133,13 +133,19 @@ function recordTable(list, expenses, picked, changed) { // with "picked", a set 
     return el('tr', { onclick: open }, el('td', { textContent: dayText(recordOf(n).date) }), el('td', {}, name),
       el('td', { className: expenses && toCents(n.expense.amount) !== null ? 'amount' : '', textContent: (expenses ? amountText(n) : giftWhat(n)) || '–' }), el('td', {}, el('div', { className: 'giftnote', textContent: n.text.trim() }), pic, n.photos.length > 1 && el('small', { textContent: ` +${n.photos.length - 1}` })));
   };
-  return el('table', { className: `gifts${expenses ? ' spending' : ''}${picked ? ' picking' : ''}` }, el('thead', {}, el('tr', {}, ...(expenses ? ['Date', 'Item', 'Amount', 'Notes'] : ['Date', 'Name', 'Cash or gift', 'Notes']).map(t => el('th', { scope: 'col', textContent: t })))), el('tbody', {}, ...list.map(row)));
+  // Under the last of two or more items bought on the same date: their total, and a button to make them one receipt.
+  const dayTotal = date => {
+    const day = list.filter(n => n.expense.date === date); if (day.length < 2) return null;
+    return el('tr', { className: 'daysum' }, el('th', { colSpan: 4, scope: 'row' }, el('div', {}, el('span', { textContent: `${dayText(date)} total (${plural(day.length, 'item')})` }), el('b', { textContent: money(day.reduce((t, n) => t + (toCents(n.expense.amount) || 0), 0)) })), !picked && button('Save as one receipt', () => combineExpenses(day))));
+  };
+  return el('table', { className: `gifts${expenses ? ' spending' : ''}${picked ? ' picking' : ''}` }, el('thead', {}, el('tr', {}, ...(expenses ? ['Date', 'Item', 'Amount', 'Notes'] : ['Date', 'Name', 'Cash or gift', 'Notes']).map(t => el('th', { scope: 'col', textContent: t })))), el('tbody', {}, ...list.flatMap((n, i) => [row(n), expenses && n.expense.date && n.expense.date !== list[i + 1]?.expense.date && dayTotal(n.expense.date)]).filter(Boolean)), expenses && el('tfoot', {}, el('tr', {}, el('th', { colSpan: 2, scope: 'row', textContent: `Total (${plural(list.length, 'item')})` }), el('td', { className: 'amount', textContent: money(list.reduce((t, n) => t + (toCents(n.expense.amount) || 0), 0)) }), el('td'))));
 }
 // Expense totals by week, month or year, newest first, for a folder and the folders inside it.
 const toSummary = id => `#/sum/${id}`, PERIODS = [['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Yearly']], PERIODS_SHOWN = 12;
 let summaryBy = 'month';
 const today = () => isoDay(new Date());
 const spentNow = (id, by) => summary(folders, notes, id, by).periods.find(p => p.start === periodOf(today(), by))?.total || 0;
+const spentEver = id => summary(folders, notes, id, 'year').periods.reduce((t, p) => t + p.total, 0);
 function periodText(start, by) {
   const d = new Date(`${start}T12:00`), text = (x, o) => x.toLocaleDateString(undefined, o);
   if (by === 'year') return start.slice(0, 4);
@@ -237,9 +243,10 @@ function drawFolder(id) {
       if (!confirm(`Delete ${plural(list.length, 'item')}? You can get ${list.length === 1 ? 'it' : 'them'} back from Recently deleted for ${TRASH_DAYS} days.`)) return;
       if (await save({ notes: list.map(n => ({ ...n, deleted: now, updated: now })) })) draw();
     }, 'danger');
+    const join = spending && button('Save as one receipt', () => combineExpenses(records.filter(n => picked.has(n.id))), 'wide');
     const every = button('', () => { const all = picked.size < records.length; showTable(new Set(all ? records.map(n => n.id) : [])); });
-    const show = () => { count.textContent = picked.size ? `${plural(picked.size, 'item')} chosen` : `Tap the items you want to ${spending ? 'move or delete' : 'delete'}.`; if (menu) menu.disabled = !picked.size; remove.disabled = !picked.size; every.textContent = picked.size < records.length ? 'Select all' : 'Select none'; }; show();
-    table.replaceChildren(el('div', { className: 'movetop' }, count, el('div', { className: 'row' }, button('Cancel', () => showTable()), every), el('div', { className: 'row' }, menu, remove)), recordTable(records, spending, picked, show));
+    const show = () => { count.textContent = picked.size ? `${plural(picked.size, 'item')} chosen` : `Tap the items you want to ${spending ? 'move or delete' : 'delete'}.`; if (menu) menu.disabled = !picked.size; remove.disabled = !picked.size; if (join) join.disabled = picked.size < 2; every.textContent = picked.size < records.length ? 'Select all' : 'Select none'; }; show();
+    table.replaceChildren(el('div', { className: 'movetop' }, count, el('div', { className: 'row' }, button('Cancel', () => showTable()), every), el('div', { className: 'row' }, menu, remove), join), recordTable(records, spending, picked, show));
     table.scrollIntoView({ block: 'start' });
   };
   if (records.length) showTable();
@@ -250,7 +257,7 @@ function drawFolder(id) {
       rows = [...r.folders.map(x => folderRow(x, pathText(x.parent))), ...r.notes.map(n => noteRow(n, `${pathText(n.folder)} · ${recordOf(n) ? dayText(recordOf(n).date) : when(n.updated)}`))];
       if (!rows.length) rows = [el('p', { className: 'empty', textContent: 'Nothing found.' })];
     } else {
-      rows = [...subfolders(folders, id).map(x => folderRow(x, expensesOn(folders, x.id) && `${money(spentNow(x.id, 'month'))} this month`)), ...listedIn(folders, notes, id).filter(n => !records.includes(n)).map(n => noteRow(n, recordOf(n) && dayText(recordOf(n).date)))];
+      rows = [...subfolders(folders, id).map(x => folderRow(x, expensesOn(folders, x.id) && `${money(spentNow(x.id, 'month'))} this month · ${money(spentEver(x.id))} total`)), ...listedIn(folders, notes, id).filter(n => !records.includes(n)).map(n => noteRow(n, recordOf(n) && dayText(recordOf(n).date)))];
       if (!rows.length && !listing) rows = [el('p', { className: 'empty', textContent: f ? 'This folder is empty.' : 'No notes yet. Tap New note to write one, or New folder to get organized.' })];
     }
     list.hidden = !rows.length; list.replaceChildren(...rows);
@@ -404,27 +411,50 @@ function drawNote(id) {
   }) });
   const pin = button(note.pinned ? 'Unpin' : 'Pin to top', async () => { note.pinned = !note.pinned; e.dirty = true; await flush(); pin.textContent = note.pinned ? 'Unpin' : 'Pin to top'; });
   const back = () => goUp(/^#\/(buy|sum)/.test(previous) ? previous : toFolder(folderOf(note.folder) ? note.folder : null));
-  const field = (name, props) => { const i = el('input', { ...props, value: note[kind][name], autocomplete: 'off', oninput: () => { touched({ [kind]: { ...note[kind], [name]: i.value } }); wrong(); } }); return i; };
+  const field = (name, props) => { const i = el('input', { ...props, value: note[kind][name], autocomplete: 'off', oninput: () => { touched({ [kind]: { ...note[kind], [name]: i.value } }); wrong(); showSums(); } }); return i; };
   const hint = el('p', { className: 'error', role: 'alert' }), wrong = () => { hint.textContent = note.expense?.amount.trim() && toCents(note.expense.amount) === null ? 'Enter the amount as a number, like 12.50, so it’s counted in the summary.' : ''; }; wrong();
+  const amountBox = note.expense && field('amount', { inputMode: 'decimal', maxLength: 20, placeholder: '0.00' });
   // An expense's folder is a field of its own, with the types of expense to choose from.
   const root = kind === 'expense' && expensesOn(folders, note.folder) && scanRoot(note.folder);
   const folderPick = root && el('select', { onchange: async () => {
     const { made, place } = placeMaker(root), was = note.folder, to = place(folderPick.value);
     if (made.size && !await save({ folders: [...made.values()] })) { folderPick.value = was === root ? '' : was; return; }
-    note.folder = to; touched({}); await flush(); folderPick.replaceChildren(...placeOptions(root).map(o => el('option', o))); folderPick.value = to === root ? '' : to;
+    note.folder = to; touched({}); await flush(); folderPick.replaceChildren(...placeOptions(root).map(o => el('option', o))); folderPick.value = to === root ? '' : to; if (parts) showParts();
   } }, ...placeOptions(root).map(o => el('option', o)));
   if (root) folderPick.value = note.folder === root ? '' : note.folder;
-  // Items from the same receipt, each with its own folder to choose; and a receipt saved as one expense can be made into items.
-  const mates = root ? receiptMates(note, root) : [], mateList = el('div');
-  const showMates = () => mateList.replaceChildren(...receiptMates(note, root).map(x => {
-    const m = el('select', { ariaLabel: `Folder of ${titleOf(x)}`, onchange: async () => { m.disabled = true; await moveExpenses(new Set([x.id]), m.value, root); showMates(); } }, ...placeOptions(root).map(o => el('option', o)));
-    m.value = x.folder === root ? '' : x.folder; return el('div', { className: 'mate' }, el('span', {}, el('b', { textContent: titleOf(x) }), el('small', { textContent: amountText(x) })), m);
-  }));
-  if (mates.length) showMates();
-  const together = mates.length > 0 && el('details', { className: 'card mates' }, el('summary', { textContent: `Other items from this receipt (${mates.length})` }), el('p', { className: 'muted', textContent: 'Choose a different folder to move an item there.' }), mateList);
-  const splitting = root && listedItems(note.text).length > 1 && button('Separate into items', async () => { await flush(); splitExpense({ ...note }, root); }, 'wide');
+  // The receipt this expense came from: items still listed in its notes, and items saved on their own. Each can be moved or deleted.
+  const listing = root && listedItems(note.text).length > 1, partList = el('div'), leftHere = el('b'), leftName = el('span'), wholeSum = el('b');
+  const showSums = () => {
+    if (!root) return;
+    const mates = receiptMates(note, root), sum = l => money(l.reduce((t, n) => t + (toCents(n.expense.amount) || 0), 0));
+    leftName.textContent = `Left in ${folderOf(note.folder).name}`; leftHere.textContent = sum([note, ...mates.filter(m => m.folder === note.folder)]); wholeSum.textContent = sum([note, ...mates]);
+  };
+  // Takes one line out of the notes: it becomes an expense of its own, and this expense's amount goes down by its price.
+  const takeOut = async (item, to, gone) => {
+    await flush();
+    const { made, place } = placeMaker(root), now = Date.now(), cents = toCents(note.expense.amount), rest = note.text.split('\n').filter((_, k) => k !== item.at).join('\n');
+    const part = { id: newId(), folder: place(to), title: item.name, text: note.title, created: Math.min(note.created, ...receiptMates(note, root).map(m => m.created)) - 1, updated: now, deleted: gone ? now : 0, pinned: false, photos: [...note.photos], expense: { date: note.expense.date, amount: centsText(item.cents) } };
+    const next = { ...note, text: rest, updated: now, expense: { ...note.expense, amount: cents === null ? note.expense.amount : centsText(cents - item.cents) } };
+    if (!await save({ folders: [...made.values()], notes: [next, part] })) return;
+    Object.assign(note, next); text.value = note.text; amountBox.value = note.expense.amount; wrong(); grow(); state.textContent = 'Saved';
+  };
+  const showParts = () => {
+    const part = (name, amount, folder, move, remove) => {
+      const act = run => async () => { for (const x of partList.querySelectorAll('select,button')) x.disabled = true; await run(); showParts(); };
+      const m = el('select', { ariaLabel: `Folder of ${name}`, onchange: () => act(() => move(m.value))() }, ...placeOptions(root).map(o => el('option', o))); m.value = folder === root ? '' : folder;
+      return el('div', { className: 'mate' }, el('span', {}, el('b', { textContent: name }), el('small', { textContent: amount })), m,
+        el('button', { type: 'button', className: 'danger', ariaLabel: `Delete ${name}`, textContent: 'Delete', onclick: () => { if (confirm(`Delete ${name} (${amount}) from this receipt? You can get it back from Recently deleted for ${TRASH_DAYS} days.`)) act(remove)(); } }));
+    };
+    partList.replaceChildren(...(listing ? listedItems(note.text) : []).map(i => part(i.name, money(i.cents), note.folder, to => takeOut(i, to), () => takeOut(i, note.folder === root ? '' : note.folder, true))),
+      ...receiptMates(note, root).map(x => part(titleOf(x), amountText(x), x.folder, to => moveExpenses(new Set([x.id]), to, root), () => save({ notes: [{ ...x, deleted: Date.now(), updated: Date.now() }] }))));
+    showSums();
+  };
+  const parts = root && (listing || receiptMates(note, root).length > 0), together = parts && el('details', { className: 'card mates', open: listing }, el('summary', { textContent: listing ? 'Items on this receipt' : 'Other items from this receipt' }),
+    el('p', { className: 'mateleft' }, leftName, leftHere), el('p', { className: 'mateleft' }, el('span', { textContent: 'Whole receipt' }), wholeSum), el('p', { className: 'muted', textContent: 'Choose another folder to move an item there. The totals change by themselves.' }), partList);
+  if (parts) showParts();
+  const splitting = listing && button('Separate into items', async () => { await flush(); splitExpense({ ...note }, root); }, 'wide');
   const editor = note.expense ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Item/Product', title),
-    el('label', {}, 'Amount ($)', field('amount', { inputMode: 'decimal', maxLength: 20, placeholder: '0.00' })), hint, folderPick && el('label', {}, 'Folder', folderPick), el('label', {}, 'Notes', text), pics) : note.gift ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Name', title),
+    el('label', {}, 'Amount ($)', amountBox), hint, folderPick && el('label', {}, 'Folder', folderPick), el('label', {}, 'Notes', text), pics) : note.gift ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Name', title),
     el('label', {}, 'Cash Amount or Gift Item', field('what', { maxLength: 200, placeholder: '100, or Coffee maker' })), el('label', {}, 'Notes', text), pics) : el('div', { className: 'editor' }, title, text, items, type, pics);
   $('view').replaceChildren(...[el('div', { className: 'top' }, button('‹ Back', back), state), editor, splitting, together, ...inputs, veg,
     el('div', { className: 'row' }, snap, choose), kind && button('Done', back, 'primary wide'), !root && el('div', { className: 'row' }, where, !kind && pin),

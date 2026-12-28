@@ -93,7 +93,26 @@ function startScan(id) {
 const receiptMates = (n, root) => notes.filter(x => x.id !== n.id && live(x) && x.expense && Math.abs(x.created - n.created) < 200 && expensesOn(folders, x.folder) && scanRoot(x.folder) === root).sort((a, b) => b.created - a.created);
 // A receipt saved as one expense lists its items in the notes, "MILK 3.49" on each line. These can be made separate later.
 function listedItems(text) {
-  return text.split('\n').map(l => /^(.*\S)\s+(-?\$?-?[\d,]*\.\d\d)$/.exec(l.trim())).filter(m => m && toCents(m[2]) !== null).map(m => ({ name: m[1], cents: toCents(m[2]), kind: /^tax$/i.test(m[1]) ? 'tax' : toCents(m[2]) < 0 ? 'coupon' : 'item' }));
+  return text.split('\n').map((l, at) => ({ at, m: /^(.*\S)\s+(-?\$?-?[\d,]*\.\d\d)$/.exec(l.trim()) })).filter(({ m }) => m && toCents(m[2]) !== null).map(({ at, m }) => ({ at, name: m[1], cents: toCents(m[2]), kind: /^tax$/i.test(m[1]) ? 'tax' : toCents(m[2]) < 0 ? 'coupon' : 'item' }));
+}
+// The other way around: items bought on the same date become one expense, with the items listed in its notes.
+function combineExpenses(list) {
+  if (new Set(list.map(n => n.expense.date)).size > 1) return alert('These items have different purchase dates. Choose items with the same date.');
+  const wrong = list.find(n => toCents(n.expense.amount) === null); if (wrong) return alert(`${titleOf(wrong)} doesn’t have a correct amount. Fix it first.`);
+  const total = centsText(list.reduce((t, n) => t + toCents(n.expense.amount), 0)), whole = n => listedItems(n.text).length > 1, folder = list[0].folder;
+  const stores = [...new Set(list.map(n => (whole(n) ? n.title : n.text).trim()).filter(t => t && !t.includes('\n')))];
+  const name = el('input', { value: stores.length === 1 ? stores[0] : '', maxLength: 200, placeholder: 'Store', autocomplete: 'off' }), error = el('p', { className: 'error', role: 'alert' }), ok = el('button', { textContent: 'Save', className: 'primary' });
+  const form = el('form', { noValidate: true }, el('h2', { textContent: 'Save as one receipt' }), el('p', { className: 'scantotal' }, el('span', { textContent: `${dayText(list[0].expense.date)}, ${plural(list.length, 'item')}` }), el('b', { textContent: money(toCents(total)) })), el('label', {}, 'Store or name', name),
+    el('p', { className: 'muted', textContent: `They become one expense in ${folderOf(folder).name}, with the items listed in it. You can separate them again later.` }), error, el('div', { className: 'row' }, button('Cancel', () => $('dialog').close()), ok));
+  form.onsubmit = async e => {
+    e.preventDefault(); if (ok.disabled) return; ok.disabled = true;
+    const title = name.value.trim() || 'Receipt', now = Date.now(), lines = list.flatMap(n => whole(n) ? n.text.trim().split('\n') : [`${n.title.trim().replace(/\s+/g, ' ') || 'Item'} ${centsText(toCents(n.expense.amount))}`]);
+    const more = [...new Set(list.map(n => (whole(n) ? n.title : n.text).trim()).filter(t => t && t !== title))]; // other notes are kept below the items
+    const one = { id: newId(), folder, title, text: [...lines, ...more].join('\n'), created: list[0].created, updated: now, deleted: 0, pinned: false, photos: [...new Set(list.flatMap(n => n.photos))], expense: { date: list[0].expense.date, amount: total } };
+    // Kept in Recently deleted, like after deleting them.
+    if (await save({ notes: [one, ...list.map(n => ({ ...n, deleted: now, updated: now }))] })) { $('dialog').close(); draw(); } else { ok.disabled = false; error.textContent = 'That could not be saved.'; }
+  };
+  showDialog(form);
 }
 async function splitExpense(n, root) {
   if (scan && !confirm('You haven’t saved the last receipt yet. Leave it and separate this one instead?')) return;
