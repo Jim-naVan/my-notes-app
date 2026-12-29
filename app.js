@@ -191,9 +191,11 @@ function buyTile(view, i, on, set, name, rename) {
   const label = v => { buy.ariaLabel = `Buy ${v || `picture ${i + 1}`}`; }; label(name);
   if (rename) {
     const box = el('textarea', { className: 'name', rows: 2, maxLength: 60, value: name, placeholder: 'Name', ariaLabel: `Name of picture ${i + 1}`, autocomplete: 'off',
-      oninput: () => { if (/\n/.test(box.value)) box.value = box.value.replace(/\s*\n\s*/g, ' '); label(box.value.trim()); rename(box.value); },
+      oninput: () => { if (/\n/.test(box.value)) box.value = box.value.replace(/\s*\n\s*/g, ' '); label(box.value.trim()); fit(); rename(box.value); },
       onkeydown: k => { if (k.key === 'Enter' && !k.isComposing) { k.preventDefault(); box.blur(); } } });
-    tile.append(box);
+    // Two lines, or as many as a longer name needs.
+    const fit = () => { box.style.height = 'auto'; if (box.scrollHeight > box.clientHeight) box.style.height = `${box.scrollHeight + 2}px`; };
+    tile.append(box); requestAnimationFrame(fit);
   } else if (name) tile.append(el('p', { className: 'name', textContent: name }));
   checkable(buy, on, set, v => { buy.firstChild.textContent = v ? '✓' : ''; tile.className = v ? 'tile on' : 'tile'; }); return tile;
 }

@@ -36,7 +36,7 @@ dialog{border:0;border-radius:18px;padding:18px;background:var(--surface);color:
 @media(prefers-color-scheme:dark){.item svg.folder[class*=c-neon],h1 svg.folder[class*=c-neon]{color:var(--c);fill:color-mix(in srgb,var(--c) 65%,transparent)}.c-neon-blue{--c:#4d7dff}}
 .swatches button[class*=c-neon]{color:#0b0b0b}.swatches .c-neon-blue,.swatches .c-neon-purple{color:#fff!important}.swatches button[class*=c-neon][aria-pressed=true]{box-shadow:0 0 0 3px var(--surface),0 0 0 6px var(--ink)}
 /* Shopping checks: a Buy button under each picture */
-.pics.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:12px 10px}.tile{border:2px solid var(--axis);border-radius:12px;overflow:hidden}.tile.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.pics.checks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 8px;align-items:start}@media(min-width:600px){.pics.checks{grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}}.tile{border:2px solid var(--axis);border-radius:12px;overflow:hidden}.tile.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .shot{position:relative}.pics .shot>button{display:block;width:100%;height:auto;border-radius:0}.pics .shot img{width:100%;height:auto;aspect-ratio:1;border-radius:0}.pics .shot button:focus-visible{outline-offset:-3px}
 .pics .shot .check{position:absolute;top:0;right:0;width:52px;height:52px;display:grid;place-items:center}.box{display:grid;place-items:center;border:2px solid var(--axis);font-weight:700;line-height:1}.check .box{width:32px;height:32px;border-radius:8px;background:var(--surface);border-color:var(--muted);font-size:20px}.on .check .box{background:var(--accent);border-color:#fff;color:#fff}
 .editor textarea.name,p.name{min-height:0;height:auto;margin:0;padding:7px 8px;font-size:16px;line-height:1.25;text-align:center;overflow-wrap:anywhere}.editor textarea.name{border-top:1px solid var(--line);background:var(--page);overflow:auto}.editor textarea.name:focus{box-shadow:inset 0 0 0 2px var(--accent)}p.name{font-weight:600}
@@ -84,3 +84,8 @@ label select{padding-right:40px;background-image:linear-gradient(45deg,transpare
 .where small{display:block;font-size:14px;color:var(--muted);overflow-wrap:anywhere}.card>.line small{display:block;font-weight:400;font-size:14px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .movenotes{position:sticky;bottom:8px;z-index:1;border:1px solid var(--axis)}.movenotes p{margin:0 0 10px}.movenotes .row{margin:0}
 .writeitem{display:flex;gap:10px;margin:0 0 12px}.writeitem input{flex:1;min-width:0;min-height:48px;padding:10px 14px;font:inherit;font-size:17px;color:var(--ink);background:var(--surface);border:1px solid var(--axis);border-radius:12px;-webkit-appearance:none;appearance:none}.writeitem button{flex:none;min-width:72px}
+.editor textarea.name,p.name{padding:6px 4px}
+@media(max-width:599px){.pics .shot .check{width:46px;height:46px}.check .box{width:28px;height:28px;font-size:18px}}
+@media(max-width:599px){.pics.checks{margin-left:-8px;margin-right:-8px;gap:10px 6px}.editor textarea.name,p.name{padding:6px 2px}p.name{font-size:15px}}
+@media(max-width:380px){.pics.checks{margin-left:-11px;margin-right:-11px;gap:8px 5px}.tile{border-width:1px}p.name{font-size:14px}}
+@media(max-width:380px){.pics .shot .check{width:39px;height:39px}.check .box{width:27px;height:27px}}
