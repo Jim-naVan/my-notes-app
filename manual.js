@@ -28,6 +28,7 @@ const MANUAL = [
     'Type a name in the box under each picture.',
     'Tap the check box on a picture when you need to buy it. Tap it again to uncheck it.',
     'You can also type items, one on each line. Tap **Show as items to check** to check them off, or **Edit typed items** to change them.',
+    'You can also write what you need: open **Today’s Shopping List**, type an item at the top and tap **Add**. If a category already has it, that one gets checked. Otherwise it’s kept in a note called “Written items” in your shopping folder, where you can change or remove it.',
     '**Today’s Shopping List** shows everything you checked, from every category. Tap an item once you have it. It stays in its category for next time.']],
   ['Gifts', [
     'Open the Gifts folder and tap **Add gift**. Fill in the date, name, cash amount or gift item, and notes. Add pictures if you like, then tap **Done**.',

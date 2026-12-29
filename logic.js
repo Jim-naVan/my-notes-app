@@ -105,6 +105,22 @@ function toBuy(folders, notes, id) { // notes with checked items in a folder and
   const ids = new Set(withDescendants(folders, id).filter(x => checksOn(folders, x)));
   return notes.filter(n => live(n) && ids.has(n.folder) && buyTotal(n));
 }
+// Where written items go: this folder if it's for shopping, otherwise the first shopping folder in it.
+const shoppingFolder = (folders, id) => (id && checksOn(folders, id) ? folders.find(f => f.id === id) : tree(folders, null, id).map(t => t.folder).find(f => checksOn(folders, f.id))) || null;
+const WRITTEN = 'Written items';
+// What writing an item on the shopping list changes: { note, line or photo, changes }. "note" is null when the note for written items isn't there yet.
+function writtenItem(folders, notes, id, text) {
+  const line = text.trim().replace(/\s+/g, ' '), key = nameKey(line), folder = shoppingFolder(folders, id); if (!line || !folder) return null;
+  const ids = new Set(withDescendants(folders, id).filter(x => checksOn(folders, x))), list = notes.filter(n => live(n) && !recordOf(n) && ids.has(n.folder));
+  for (const note of list) {
+    const same = itemsIn(note).find(l => nameKey(l) === key), photo = note.photos.find(p => nameKey(nameOf(note, p)) === key);
+    if (same) return { note, line: same, changes: withCheck(note, true, same, true) };
+    if (photo) return { note, photo, changes: withCheck(note, false, photo, true) };
+  }
+  const note = list.find(n => n.folder === folder.id && plain(n.title).trim() === plain(WRITTEN)) || null, base = note || { text: '', photos: [], folder: folder.id };
+  const next = { ...base, text: [base.text.trimEnd(), line].filter(Boolean).join('\n') };
+  return { note, line, changes: { folder: folder.id, text: next.text, ...withCheck(next, true, line, true), ...(note ? { updated: Date.now() } : {}) } };
+}
 const isEmpty = n => !n.title.trim() && !n.text.trim() && !n.photos.length && !n.gift?.what.trim() && !n.expense?.amount.trim();
 const lines = n => n.text.split('\n').map(l => l.trim()).filter(Boolean);
 const titleOf = n => n.title.trim() || (n.gift && giftWhat(n)) || (n.expense && amountText(n)) || lines(n)[0]?.slice(0, 80) || (n.photos.length ? 'Picture' : n.gift ? 'Gift' : n.expense ? 'Expense' : 'New note');
@@ -140,4 +156,4 @@ function merge(folders, notes, backup) {
   const haveF = new Set(folders.map(f => f.id)), haveN = new Map(notes.map(n => [n.id, n]));
   return { folders: backup.folders.filter(f => !haveF.has(f.id)), added: backup.notes.filter(n => !haveN.has(n.id)), updated: backup.notes.filter(n => haveN.has(n.id) && n.updated > haveN.get(n.id).updated) };
 }
-if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, itemsIn, checkedLinesIn, buyTotal, withCheck, nameOf, withoutPhoto, swapPhoto, toBuy, giftsOn, giftsIn, giftWhat, nameKey, expensesOn, recordsIn, toCents, money, amountText, periodOf, summary, listedIn };
+if (typeof module !== 'undefined') module.exports = { subfolders, withDescendants, pathTo, tree, notesIn, countIn, isEmpty, titleOf, snippet, search, expired, readBackup, merge, COLORS, NEONS, colorOf, checksOn, checkedIn, itemsIn, checkedLinesIn, buyTotal, withCheck, nameOf, withoutPhoto, swapPhoto, shoppingFolder, writtenItem, WRITTEN, toBuy, giftsOn, giftsIn, giftWhat, nameKey, expensesOn, recordsIn, toCents, money, amountText, periodOf, summary, listedIn };

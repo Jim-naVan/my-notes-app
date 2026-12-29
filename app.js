@@ -212,21 +212,36 @@ async function uncheckAll(id) {
 }
 // Today's Shopping List: everything checked in a folder (or everywhere) on one page. It only shows the items; they stay in their own notes. Unchecked items stay in view until the page is left, so a wrong tap can be undone.
 const TODAY = 'Today’s Shopping List', BAG = '<path d="M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8M9.500 14l2 2 3.500-3.500"/>', toToday = id => id ? `#/buy/${id}` : '#/buy';
+// The check is for the moment when an update has only partly arrived and logic.js is still the older one.
+const canWrite = id => typeof shoppingFolder === 'function' && shoppingFolder(folders, id);
 let buyQueue = Promise.resolve();
 function drawBuy(id) {
-  const f = folderOf(id), count = el('b', { role: 'status' }), show = () => { const n = buyCount(id); count.textContent = n ? `${plural(n, 'item')} to buy` : groups.length ? 'All done. Nothing left to buy.' : 'Nothing checked yet.'; clear.hidden = !n; };
+  const f = folderOf(id), about = el('p', { className: 'muted' }), count = el('b', { role: 'status' }), show = () => { const n = buyCount(id); count.textContent = n ? `${plural(n, 'item')} to buy` : groups.children.length ? 'All done. Nothing left to buy.' : 'Nothing checked yet.'; clear.hidden = !n;
+    about.textContent = groups.children.length ? 'Tap an item to uncheck it once you have it. It stays in its own note for next time.' : 'Write what you need above, or open a category and check the items. They will show up here.'; };
   const clear = button('Uncheck all', () => uncheckAll(id));
   // One at a time and always from the newest copy, so quick taps don't undo each other.
   const setter = (noteId, line, key) => on => buyQueue = buyQueue.then(async () => {
     const n = notes.find(x => x.id === noteId); if (!n) return false;
     const ok = await save({ notes: [{ ...n, ...withCheck(n, line, key, on) }] }); show(); return ok;
   });
-  const groups = toBuy(folders, notes, id).sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' })).map(n => el('section', { className: 'card pad' },
-    el('h2', {}, button(titleOf(n), () => go(`#/n/${n.id}`), 'open')), ...checkedLinesIn(n).map(l => buyLine(l, true, setter(n.id, true, l))),
-    el('div', { className: 'pics checks' }, ...checkedIn(n).map((p, i) => buyTile(pictureButton(p, i, () => viewPhoto(p), true), i, true, setter(n.id, false, p), nameOf(n, p))))));
+  const lineRow = (n, l) => { const row = buyLine(l, true, setter(n.id, true, l)); row.dataset.key = `${n.id}|${nameKey(l)}`; return row; };
+  const tileOf = (n, p, i) => { const tile = buyTile(pictureButton(p, i, () => viewPhoto(p), true), i, true, setter(n.id, false, p), nameOf(n, p)); tile.dataset.key = `${n.id}|${p}`; return tile; };
+  const section = n => { const s = el('section', { className: 'card pad' }, el('h2', {}, button(titleOf(n), () => go(`#/n/${n.id}`), 'open')), ...checkedLinesIn(n).map(l => lineRow(n, l)), el('div', { className: 'pics checks' }, ...checkedIn(n).map((p, i) => tileOf(n, p, i)))); s.dataset.note = n.id; return s; };
+  const groups = el('div', {}, ...toBuy(folders, notes, id).sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: 'base' })).map(section));
+  // Writing an item: checks the same item if a category has it, otherwise adds it to the note "Written items".
+  const write = text => buyQueue = buyQueue.then(async () => {
+    const found = writtenItem(folders, notes, id, text); if (!found) return false;
+    const { note, line, photo, changes } = found, n = note ? { ...note, ...changes } : { id: newId(), title: WRITTEN, created: Date.now(), updated: Date.now(), deleted: 0, pinned: false, photos: [], ...changes };
+    if (!await save({ notes: [n] })) return false;
+    const key = `${n.id}|${photo || nameKey(line)}`, box = [...groups.children].find(s => s.dataset.note === n.id), shown = box && [...box.querySelectorAll('[data-key]')].find(x => x.dataset.key === key), fresh = photo ? tileOf(n, photo, n.photos.indexOf(photo)) : lineRow(n, line);
+    if (!box) groups.prepend(section(n)); else if (shown) shown.replaceWith(fresh); else if (photo) box.lastChild.append(fresh); else box.lastChild.before(fresh);
+    show(); return true;
+  });
+  const input = el('input', { type: 'text', maxLength: 200, placeholder: 'Write an item to buy', ariaLabel: 'Write an item to buy', autocomplete: 'off', enterKeyHint: 'done' });
+  const form = canWrite(id) && el('form', { className: 'writeitem' }, input, el('button', { textContent: 'Add', className: 'primary' }));
+  if (form) form.onsubmit = async e => { e.preventDefault(); const t = input.value.trim(); input.focus(); if (!t) return; input.value = ''; if (!await write(t) && !input.value) input.value = t; };
   show();
-  $('view').replaceChildren(el('nav', { className: 'crumbs' }, button(`‹ ${f ? f.name : 'All notes'}`, () => goUp(toFolder(id)))), el('h1', { textContent: TODAY }), el('div', { className: 'buying' }, el('div', {}, count, clear)),
-    el('p', { className: 'muted', textContent: groups.length ? 'Tap an item to uncheck it once you have it. It stays in its own note for next time.' : 'Open a category and check the items you need. They will show up here.' }), ...groups);
+  $('view').replaceChildren(...[el('nav', { className: 'crumbs' }, button(`‹ ${f ? f.name : 'All notes'}`, () => goUp(toFolder(id)))), el('h1', { textContent: TODAY }), form, el('div', { className: 'buying' }, el('div', {}, count, clear)), about, groups].filter(Boolean));
 }
 
 function drawFolder(id) {
@@ -286,7 +301,7 @@ function drawFolder(id) {
     spending ? button('Add expense', () => addExpense(id), 'primary wide') : gifting && button('Add gift', () => newNote(id, 'gift'), 'primary wide'), spending && button(scan ? 'Finish checking your receipt (not saved yet)' : 'Scan receipt', () => scan ? go(`#/scan/${scan.folder}`) : startScan(id), 'wide'),
     el('div', { className: 'row' }, button('New note', () => newNote(id), listing ? '' : 'primary'), spending ? typeMenu(id) : f ? button('New sub-folder', () => newFolder(id)) : folderMenu()),
     !f && button(scan ? 'Finish checking your receipt (not saved yet)' : 'Scan receipt', scanFromHome, 'wide'),
-    (buying > 0 || checksOn(folders, id)) && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go(toToday(id)) }, icon(BAG), el('span', {}, el('b', { textContent: TODAY }), buying ? buyText(buying) : el('small', { textContent: 'Nothing checked yet' })))),
+    (buying > 0 || (f ? checksOn(folders, id) : canWrite(null))) && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go(toToday(id)) }, icon(BAG), el('span', {}, el('b', { textContent: TODAY }), buying ? buyText(buying) : el('small', { textContent: 'Nothing checked yet' })))),
     spending && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item total', onclick: () => go(toSummary(id)) }, icon(CHART), el('span', {}, el('b', { textContent: 'Summary' }), el('small', { textContent: `${money(spentNow(id, 'week'))} this week · ${money(spentNow(id, 'month'))} this month` })))), ...(spending ? [list, moveBox, table] : [table, list, moveBox]),
     f && el('div', { className: 'row' }, button('Folder name, color, move or delete', () => folderOptions(f))),
     !f && gone.length > 0 && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go('#/trash') }, icon(BIN), el('span', {}, el('b', { textContent: 'Recently deleted' })), el('span', { className: 'count', textContent: gone.length }))),
