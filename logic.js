@@ -1,7 +1,7 @@
 // Pure folder, search and backup logic. The top level is parent/folder null.
 const TRASH_DAYS = 30;
 const COLORS = ['brown', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'];
-const NEONS = ['pink', 'red', 'orange', 'yellow', 'lime', 'green', 'aqua', 'cyan', 'blue', 'purple'].map(c => `neon-${c}`);
+const NEONS = ['pink', 'red', 'orange', 'yellow', 'lime', 'green', 'aqua', 'cyan', 'blue', 'purple', 'rose', 'coral', 'peach', 'gold', 'mint', 'sky', 'violet', 'lavender', 'magenta', 'bubblegum'].map(c => `neon-${c}`);
 const knownColor = c => COLORS.includes(c) || NEONS.includes(c);
 const colorOf = f => knownColor(f?.color) ? f.color : COLORS[0]; // folders made before colors existed are brown
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
