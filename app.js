@@ -64,9 +64,10 @@ function nameForm(title, value, color, done, about) {
   };
   showDialog(form); if (!value) input.focus();
 }
-function chooseFolder(title, current, skip, done) {
+function chooseFolder(title, current, skip, done, fresh) { // with "fresh", a new folder can be made on the spot
   const pick = (id, name, depth) => { const b = button(name, async () => { if (id === current || await done(id)) $('dialog').close(); }, 'pick'); b.style.paddingLeft = `${8 + Math.min(depth, 8) * 20}px`; b.setAttribute('aria-current', id === current); return b; };
-  showDialog(el('h2', { textContent: title }), el('div', {}, pick(null, 'All notes (top level)', 0), ...tree(folders, skip).map(({ folder, depth }) => pick(folder.id, folder.name, depth + 1))), closeRow());
+  showDialog(el('h2', { textContent: title }), el('div', {}, pick(null, 'All notes (top level)', 0), ...tree(folders, skip).map(({ folder, depth }) => pick(folder.id, folder.name, depth + 1))),
+    fresh && el('div', { className: 'stack' }, button('New folder…', () => nameForm('New folder', '', COLORS[0], async (name, color) => { const f = { id: newId(), name, parent: null, color }; return await save({ folders: [f] }) && done(f.id); }))), closeRow());
 }
 const newFolder = parent => nameForm(parent ? `New folder in ${folderOf(parent).name}` : 'New folder', '', colorOf(folderOf(parent)), (name, color) => save({ folders: [{ id: newId(), name, parent, color }] }));
 // Ready-made folders for the main screen. Their features are stored with the folder, so it can be renamed.
@@ -250,13 +251,28 @@ function drawFolder(id) {
     table.scrollIntoView({ block: 'start' });
   };
   if (records.length) showTable();
+  // Choose notes in the list, then the folder to move them to. "moving" holds the chosen ones.
+  let moving = null;
+  const movable = () => listedIn(folders, notes, id).filter(n => !records.includes(n)), moveBox = el('div');
+  const showMove = () => {
+    moveBox.hidden = !!query.trim() || !movable().length;
+    if (!moving) return moveBox.replaceChildren(button('Move notes to another folder', () => { moving = new Set(); fill(); list.scrollIntoView({ block: 'start' }); }, 'wide'));
+    const to = button('Move to…', () => chooseFolder(`Move ${plural(moving.size, 'note')} to`, id, null, async folder => {
+      const chosen = movable().filter(n => moving.has(n.id)); if (!await save({ notes: chosen.map(n => ({ ...n, folder })) })) return false;
+      $('dialog').close(); draw(); alert(`Moved ${plural(chosen.length, 'note')} to ${folderOf(folder)?.name || 'All notes'}.`); return true;
+    }, true), 'primary'); to.disabled = !moving.size;
+    moveBox.replaceChildren(el('div', { className: 'card pad movenotes' }, el('p', { role: 'status', textContent: moving.size ? `${plural(moving.size, 'note')} chosen` : 'Tap the notes you want to move.' }), el('div', { className: 'row' }, button('Cancel', () => { moving = null; fill(); }), to)));
+  };
+  const moveRow = n => { const line = buyLine(titleOf(n), moving.has(n.id), on => { on ? moving.add(n.id) : moving.delete(n.id); showMove(); }), text = snippet(n); if (text) line.lastChild.append(el('small', { textContent: text })); return line; };
   const fill = () => {
+    showMove();
     let rows; if (table) table.hidden = !!query.trim();
     if (query.trim()) {
       const r = search(folders, notes, query);
       rows = [...r.folders.map(x => folderRow(x, pathText(x.parent))), ...r.notes.map(n => noteRow(n, `${pathText(n.folder)} · ${recordOf(n) ? dayText(recordOf(n).date) : when(n.updated)}`))];
       if (!rows.length) rows = [el('p', { className: 'empty', textContent: 'Nothing found.' })];
-    } else {
+    } else if (moving) rows = movable().map(moveRow);
+    else {
       rows = [...subfolders(folders, id).map(x => folderRow(x, expensesOn(folders, x.id) && `${money(spentNow(x.id, 'month'))} this month · ${money(spentEver(x.id))} total`)), ...listedIn(folders, notes, id).filter(n => !records.includes(n)).map(n => noteRow(n, recordOf(n) && dayText(recordOf(n).date)))];
       if (!rows.length && !listing) rows = [el('p', { className: 'empty', textContent: f ? 'This folder is empty.' : 'No notes yet. Tap New note to write one, or New folder to get organized.' })];
     }
@@ -271,7 +287,7 @@ function drawFolder(id) {
     el('div', { className: 'row' }, button('New note', () => newNote(id), listing ? '' : 'primary'), spending ? typeMenu(id) : f ? button('New sub-folder', () => newFolder(id)) : folderMenu()),
     !f && button(scan ? 'Finish checking your receipt (not saved yet)' : 'Scan receipt', scanFromHome, 'wide'),
     (buying > 0 || checksOn(folders, id)) && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go(toToday(id)) }, icon(BAG), el('span', {}, el('b', { textContent: TODAY }), buying ? buyText(buying) : el('small', { textContent: 'Nothing checked yet' })))),
-    spending && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item total', onclick: () => go(toSummary(id)) }, icon(CHART), el('span', {}, el('b', { textContent: 'Summary' }), el('small', { textContent: `${money(spentNow(id, 'week'))} this week · ${money(spentNow(id, 'month'))} this month` })))), ...(spending ? [list, table] : [table, list]),
+    spending && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item total', onclick: () => go(toSummary(id)) }, icon(CHART), el('span', {}, el('b', { textContent: 'Summary' }), el('small', { textContent: `${money(spentNow(id, 'week'))} this week · ${money(spentNow(id, 'month'))} this month` })))), ...(spending ? [list, moveBox, table] : [table, list, moveBox]),
     f && el('div', { className: 'row' }, button('Folder name, color, move or delete', () => folderOptions(f))),
     !f && gone.length > 0 && el('div', { className: 'card' }, el('button', { type: 'button', className: 'item', onclick: () => go('#/trash') }, icon(BIN), el('span', {}, el('b', { textContent: 'Recently deleted' })), el('span', { className: 'count', textContent: gone.length }))),
     !f && el('section', { className: 'card pad' }, el('h2', { textContent: 'Backup' }), el('p', { className: 'muted', textContent: 'Your notes and pictures are stored only on this device. Deleting the app deletes them, so save a backup now and then. Restoring adds to what’s here.' }),
@@ -421,9 +437,9 @@ function drawNote(id) {
   const veg = button('', () => chooseShared(sharedFor(note.title), note.photos.map(p => nameOf(note, p)), (files, names) => { e.adding = add(files, names); }), 'wide');
   const showVeg = () => { veg.hidden = !checking(); veg.textContent = `Add ready-made pictures${sharedFor(note.title) ? `: ${sharedFor(note.title)}` : ''}`; };
   showVeg();
-  const where = el('button', { type: 'button', textContent: `Folder: ${folderOf(note.folder)?.name || 'All notes'}`, onclick: () => chooseFolder(`Move ${kind || 'note'} to`, note.folder, null, async to => {
-    note.folder = to; e.dirty = true; const ok = await flush(); where.textContent = `Folder: ${folderOf(to)?.name || 'All notes'}`; showPics(); showText(); showVeg(); grow(); return ok;
-  }) });
+  const nowIn = el('small', { textContent: `Now in ${folderOf(note.folder)?.name || 'All notes'}` }), where = el('button', { type: 'button', className: 'where', onclick: () => chooseFolder(`Move ${kind || 'note'} to`, note.folder, null, async to => {
+    note.folder = to; e.dirty = true; const ok = await flush(); nowIn.textContent = `Now in ${folderOf(to)?.name || 'All notes'}`; showPics(); showText(); showVeg(); grow(); return ok;
+  }, true) }, el('span', { textContent: 'Move to another folder' }), nowIn);
   const pin = button(note.pinned ? 'Unpin' : 'Pin to top', async () => { note.pinned = !note.pinned; e.dirty = true; await flush(); pin.textContent = note.pinned ? 'Unpin' : 'Pin to top'; });
   const back = () => goUp(/^#\/(buy|sum)/.test(previous) ? previous : toFolder(folderOf(note.folder) ? note.folder : null));
   const field = (name, props) => { const i = el('input', { ...props, value: note[kind][name], autocomplete: 'off', oninput: () => { touched({ [kind]: { ...note[kind], [name]: i.value } }); wrong(); showSums(); } }); return i; };

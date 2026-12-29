@@ -8,7 +8,8 @@ const MANUAL = [
   ['Notes', [
     'Tap **New note**, then type a title and your note. It saves by itself. Tap **‹ Back** when you’re done.',
     '**Pin to top** keeps a note at the top of its folder.',
-    'To move a note, open it, tap the **Folder** button and choose another folder.',
+    'To move a note, open it, tap **Move to another folder** and choose any folder, or **New folder…** to make one.',
+    'To move several notes, tap **Move notes to another folder** below the list, tap the notes, then **Move to…**.',
     'To delete a note, open it and tap **Delete note**. It stays in **Recently deleted** on the main screen for 30 days, where you can put it back.']],
   ['Folders', [
     'On the main screen, tap **New folder** and choose **Expenses**, **Gifts**, **Food Shopping List** or **My own folder…**. You can change the name and pick a color.',
