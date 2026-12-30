@@ -42,6 +42,11 @@ function cleanName(s) {
   return t.replace(/^[^\p{L}\d]+|[^\p{L}\d)%]+$/gu, '').replace(/(\s\d)$/, m => s.trim().endsWith(m.trim()) ? '' : m).trim();
 }
 const SUB = /\bsub\s*-?\s?t[o0]ta[l1]/i, TAX = /\btax\b/i, TOTAL = /\bt[o0]ta[l1]\b|\bbalance\b|\bamount\s+due\b/i, NOT_TOTAL = /saving|saved|items?\b|discount|coupon|qty|number|points/i;
+// The reader can miss or mistake a letter (SUBTOTAI, SU8TOTAL, SUBTTL), so these words are compared loosely. A subtotal is never an item.
+const apart = (a, b) => { let row = [...b, ''].map((_, i) => i); for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1]))); row = next; } return row.at(-1); };
+const starts = row => { const w = row.toUpperCase().replace(/[$S]?\d+\s?[.,]\s?\d\d.*$/, '').replace(/0/g, 'O').replace(/[1|!]/g, 'L').replace(/5/g, 'S').replace(/8/g, 'B').split(/[^A-Z]+/).filter(Boolean); return [w[0] || '', w.slice(0, 2).join(''), w.length]; };
+const isSub = row => { if (SUB.test(row) || /小\s?[计計]|^\W*(net sales?|merchandise|merch)( total| amount| amt)?\W*([$S]?\d|$)/i.test(row)) return true; const [one, two, n] = starts(row); return (one === 'SUB' && n === 1) || [one, two].some(t => /^L?(SUBT[OT]?T?L?|SBTL|STOTAL)$/.test(t) || (t.length > 5 && apart(t, 'SUBTOTAL') <= 2)); };
+const isTotal = row => { if (TOTAL.test(row) || /[合总總]\s?[计計]/.test(row)) return true; const [one, , n] = starts(row); return n === 1 && one.length > 3 && apart(one, 'TOTAL') <= 1; };
 const COUPON = /\b[A-Z]?CPN\b|coupon|\bdisc(ount)?\b|\bsavings?\b|\bpromo|\bmarkdown\b|\bcash\b|\brewards?\b|% ?off|\$ ?off/i, NOTE = /\bpkg\b|\bqty\b|trans\s*disc|you saved|regular price|\breg\.? price/i;
 const PAID = /\bvisa\b|master\s?card|\bamex\b|\bdebit\b|\bcredit\b|\bchange\b|\btend(er)?\b|\bpayment\b|\bapproved\b|\bauth\b|gift card|\bebt\b|\bpaid\b|purchase:/i;
 const HEAD = /cashier|station|\btrans\b|\breg(ister)?\b[:#]|member|expires|\bstore\b|thank you|customer|\bsale\b\s*:|\(?\d{3}\)?[ -]\d{3}[ -]\d{4}/i;
@@ -74,9 +79,10 @@ function readReceipt(words, today) {
   for (const row of rows) {
     if (done) break;
     let p = priceOf(row);
-    if (SUB.test(row)) { if (p) subtotal = p.cents; after = true; continue; }
-    if (TOTAL.test(row) && !TAX.test(row) && !NOT_TOTAL.test(row)) { if (p && (items.length || subtotal !== null)) { total = p.cents; done = true; } continue; }
-    if (TAX.test(row) && !/tax(ed|able|\s*id)/i.test(row)) { if (p) add('Tax', p.cents, 'tax'); after = true; continue; }
+    if (isSub(row)) { if (p) subtotal = p.cents; else if (nameless !== null) { subtotal = nameless; nameless = null; } after = true; continue; } // its amount can sit just above the word
+    if (/\btaxable\b/i.test(row) && !latin(row.replace(/non|taxable|amount|amt|total|sales?|items?/gi, '').replace(/\b[A-Z]\b/g, ''))) continue;
+    if (isTotal(row) && !TAX.test(row) && !NOT_TOTAL.test(row)) { if (p && (items.length || subtotal !== null)) { total = p.cents; done = true; } continue; }
+    if (TAX.test(row) && !/tax(ed|able|\s*id)/i.test(row)) { settle(); if (p) add('Tax', p.cents, 'tax'); after = true; continue; }
     if (HEAD.test(row)) { waiting = null; continue; }
     const how = HOW.test(row);
     if (how) { const t = EACH.reduce((s, r) => s.replace(r, ' '), row); p = priceOf(t); if (p) p.rest = cleanName(p.rest); }
@@ -95,6 +101,12 @@ function readReceipt(words, today) {
   }
   settle();
   const sum = list => list.reduce((t, i) => t + i.cents, 0), goods = () => sum(items.filter(i => i.kind !== 'tax'));
+  // A line that is exactly everything above it added up is the subtotal, whatever its name was read as, unless the total needs it.
+  for (let k = 1; k < items.length; k++) {
+    const above = sum(items.slice(0, k)), all = sum(items);
+    if (items[k].kind === 'coupon' || items[k].cents !== above || all === total) continue;
+    if (k > 1 || all - above === total) { subtotal ??= above; items.splice(k, 1); break; }
+  }
   // Store cash and coupons printed under the subtotal count only if the total needs them.
   if (total !== null && extras.length && sum(items) !== total && sum(items) + sum(extras) === total) items.push(...extras);
   // Two tax lines can be one tax printed twice.
