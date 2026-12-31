@@ -50,6 +50,8 @@ const isTotal = row => { if (TOTAL.test(row) || /[合总總]\s?[计計]/.test(ro
 const COUPON = /\b[A-Z]?CPN\b|coupon|\bdisc(ount)?\b|\bsavings?\b|\bpromo|\bmarkdown\b|\bcash\b|\brewards?\b|% ?off|\$ ?off/i, NOTE = /\bpkg\b|\bqty\b|trans\s*disc|you saved|regular price|\breg\.? price/i;
 const PAID = /\bvisa\b|master\s?card|\bamex\b|\bdebit\b|\bcredit\b|\bchange\b|\btend(er)?\b|\bpayment\b|\bapproved\b|\bauth\b|gift card|\bebt\b|\bpaid\b|purchase:/i;
 const feeName = s => (typeof feeKind === 'function' ? feeKind : typeof require === 'function' ? require('./logic.js').feeKind : () => '')(s); // delivery, tip…
+// A gift card or credit is a way to pay. It doesn't make the order cheaper, even when the receipt takes it off the total.
+const GIFT = /\be?-?gift\s*-?\s*(cards?|cert\w*|balance|credit)\b|\be-?gift\b|\bgift\s*cd\b|\b(store|account|merch\w*)\s+credit\b|\bcredits?\s+(applied|used)\b/i, CREDITS = /\bcredits?\b/i;
 const HEAD = /cashier|station|\btrans\b|\breg(ister)?\b[:#]|member|expires|\bstore\b|thank you|customer|\bsale\b\s*:|\(?\d{3}\)?[ -]\d{3}[ -]\d{4}/i;
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -74,7 +76,7 @@ const storeOf = words => { const r = [...words].sort((a, b) => a.box.y - b.box.y
 
 // items: [{ name, cents, kind }], where kind is "item", "coupon" or "tax". total is null when it isn't on the receipt.
 function readReceipt(words, today) {
-  const rows = receiptRows(words), items = [], extras = [], notes = []; let subtotal = null, total = null, waiting = null, nameless = null, done = false, after = false, late = [];
+  const rows = receiptRows(words), items = [], extras = [], notes = []; let subtotal = null, total = null, waiting = null, nameless = null, done = false, after = false, late = [], gifts = [];
   const add = (name, cents, kind = 'item') => { if (cents) items.push({ name: name || 'Item', cents, kind }); };
   const settle = () => { if (nameless !== null) add('', nameless); nameless = null; };
   for (const row of rows) {
@@ -86,6 +88,8 @@ function readReceipt(words, today) {
       continue;
     }
     if (/^\W*total\s+(fees?|tips?|donations?)\b/i.test(row)) continue; // adds up the lines around it
+    if (p && (GIFT.test(row) ? after || p.cents < 0 : after && p.cents < 0 && CREDITS.test(row))) { if (p.cents) gifts.push(Math.abs(p.cents)); continue; }
+    if (GIFT.test(row) && after) continue;
     // Delivery, service fee, tip and donation, printed after the subtotal.
     if (after && p?.cents && feeName(p.rest) && !/%/.test(row) && !(TAX.test(row) && feeName(p.rest) === 'tax')) { add(cleanName(p.rest), p.cents, 'tax'); continue; }
     if (isSub(row)) { if (p) subtotal = p.cents; else if (nameless !== null) { subtotal = nameless; nameless = null; } after = true; continue; } // its amount can sit just above the word
@@ -115,6 +119,13 @@ function readReceipt(words, today) {
     const above = sum(items.slice(0, k)), all = sum(items);
     if (items[k].kind === 'coupon' || items[k].cents !== above || all === total) continue;
     if (k > 1 || all - above === total) { subtotal ??= above; items.splice(k, 1); break; }
+  }
+  // The total left to pay after a gift card is made the order's full total again. A zero total is never kept for an order that cost something.
+  const gross = subtotal === null ? sum(items) : subtotal + sum(items.filter(i => i.kind === 'tax'));
+  if (total !== null && total !== gross && total !== sum(items)) {
+    const bases = [gross, sum(items), gross + sum(extras), sum(items) + sum(extras)], used = [gifts.reduce((t, c) => t + c, 0), ...gifts], full = bases.find(b => used.some(c => c && total + c === b));
+    if (full !== undefined) total = full;
+    else if (total === 0 && gross > 0 && !bases.includes(0)) total = subtotal !== null ? gross : gifts.length ? Math.max(...gifts) : null;
   }
   // Store cash and coupons printed under the subtotal count only if the total needs them.
   if (total !== null && extras.length && sum(items) !== total && sum(items) + sum(extras) === total) items.push(...extras);
