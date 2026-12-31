@@ -51,7 +51,9 @@ const COUPON = /\b[A-Z]?CPN\b|coupon|\bdisc(ount)?\b|\bsavings?\b|\bpromo|\bmark
 const PAID = /\bvisa\b|master\s?card|\bamex\b|\bdebit\b|\bcredit\b|\bchange\b|\btend(er)?\b|\bpayment\b|\bapproved\b|\bauth\b|gift card|\bebt\b|\bpaid\b|purchase:/i;
 const feeName = s => (typeof feeKind === 'function' ? feeKind : typeof require === 'function' ? require('./logic.js').feeKind : () => '')(s); // delivery, tip…
 // A gift card or credit is a way to pay. It doesn't make the order cheaper, even when the receipt takes it off the total.
-const GIFT = /\be?-?gift\s*-?\s*(cards?|cert\w*|balance|credit)\b|\be-?gift\b|\bgift\s*cd\b|\b(store|account|merch\w*)\s+credit\b|\bcredits?\s+(applied|used)\b/i, CREDITS = /\bcredits?\b/i;
+const GIFT = /\be?-?gift\s*-?\s*(cards?|cert\w*|balance|credit)\b|\be-?gift\b|\bgift\s*cd\b|\b(store|account|merch\w*)\s+credit\b|\bcredits?\s+(applied|used)\b/i, CREDITS = /\bcredits?\b|\brewards?\b|\bpoints\b/i;
+// A minus on a credit, a reward or a fee ("Reward credit -5.00") is left out, so it doesn't lower the order's total. Taxes can be negative on a return.
+const leftOut = (name, cents) => cents < 0 && (GIFT.test(name) || CREDITS.test(name) || !['', 'tax'].includes(feeName(name)));
 const HEAD = /cashier|station|\btrans\b|\breg(ister)?\b[:#]|member|expires|\bstore\b|thank you|customer|\bsale\b\s*:|\(?\d{3}\)?[ -]\d{3}[ -]\d{4}/i;
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -76,8 +78,9 @@ const storeOf = words => { const r = [...words].sort((a, b) => a.box.y - b.box.y
 
 // items: [{ name, cents, kind }], where kind is "item", "coupon" or "tax". total is null when it isn't on the receipt.
 function readReceipt(words, today) {
-  const rows = receiptRows(words), items = [], extras = [], notes = []; let subtotal = null, total = null, waiting = null, nameless = null, done = false, after = false, late = [], gifts = [];
-  const add = (name, cents, kind = 'item') => { if (cents) items.push({ name: name || 'Item', cents, kind }); };
+  const rows = receiptRows(words), items = [], extras = [], notes = []; let subtotal = null, total = null, waiting = null, nameless = null, done = false, after = false, late = [], early = 0; const gifts = [], minus = [];
+  const credit = cents => { if (!cents) return; gifts.push(Math.abs(cents)); if (cents < 0) { minus.push(-cents); if (!after) early -= cents; } };
+  const add = (name, cents, kind = 'item') => { if (leftOut(name, cents)) credit(cents); else if (cents) items.push({ name: name || 'Item', cents, kind }); };
   const settle = () => { if (nameless !== null) add('', nameless); nameless = null; };
   for (const row of rows) {
     let p = priceOf(row);
@@ -88,7 +91,7 @@ function readReceipt(words, today) {
       continue;
     }
     if (/^\W*total\s+(fees?|tips?|donations?)\b/i.test(row)) continue; // adds up the lines around it
-    if (p && (GIFT.test(row) ? after || p.cents < 0 : after && p.cents < 0 && CREDITS.test(row))) { if (p.cents) gifts.push(Math.abs(p.cents)); continue; }
+    if (p && !TAX.test(row) && (leftOut(p.rest, p.cents) || (after && (GIFT.test(row) || /\breward/i.test(row))))) { credit(p.cents); waiting = null; continue; }
     if (GIFT.test(row) && after) continue;
     // Delivery, service fee, tip and donation, printed after the subtotal.
     if (after && p?.cents && feeName(p.rest) && !/%/.test(row) && !(TAX.test(row) && feeName(p.rest) === 'tax')) { add(cleanName(p.rest), p.cents, 'tax'); continue; }
@@ -121,10 +124,13 @@ function readReceipt(words, today) {
     if (k > 1 || all - above === total) { subtotal ??= above; items.splice(k, 1); break; }
   }
   // The total left to pay after a gift card is made the order's full total again. A zero total is never kept for an order that cost something.
+  if (early && subtotal !== null && goods() - early === subtotal) subtotal += early; // it was already taken off the subtotal
   const gross = subtotal === null ? sum(items) : subtotal + sum(items.filter(i => i.kind === 'tax'));
   if (total !== null && total !== gross && total !== sum(items)) {
     const bases = [gross, sum(items), gross + sum(extras), sum(items) + sum(extras)], used = [gifts.reduce((t, c) => t + c, 0), ...gifts], full = bases.find(b => used.some(c => c && total + c === b));
+    const off = minus.reduce((t, c) => t + c, 0);
     if (full !== undefined) total = full;
+    else if (total && off && Math.abs(total + off - gross) < Math.abs(total - gross)) total += off;
     else if (total === 0 && gross > 0 && !bases.includes(0)) total = subtotal !== null ? gross : gifts.length ? Math.max(...gifts) : null;
   }
   // Store cash and coupons printed under the subtotal count only if the total needs them.
