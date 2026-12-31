@@ -109,6 +109,8 @@ function combineExpenses(list) {
     const title = name.value.trim() || 'Receipt', now = Date.now(), lines = list.flatMap(n => whole(n) ? n.text.trim().split('\n') : [`${n.title.trim().replace(/\s+/g, ' ') || 'Item'} ${centsText(toCents(n.expense.amount))}`]);
     const more = [...new Set(list.map(n => (whole(n) ? n.title : n.text).trim()).filter(t => t && t !== title))]; // other notes are kept below the items
     const one = { id: newId(), folder, title, text: [...lines, ...more].join('\n'), created: list[0].created, updated: now, deleted: 0, pinned: false, photos: [...new Set(list.flatMap(n => n.photos))], expense: { date: list[0].expense.date, amount: total } };
+    // Typed fees are added up. The others are found again in the listed items.
+    if (list.some(n => n.expense.fees)) one.expense.fees = Object.fromEntries(FEES.filter(([k]) => list.some(n => k in (n.expense.fees || {}))).map(([k]) => [k, centsText(list.reduce((t, n) => t + feeParts(n)[k], 0))]));
     // Kept in Recently deleted, like after deleting them.
     if (await save({ notes: [one, ...list.map(n => ({ ...n, deleted: now, updated: now }))] })) { $('dialog').close(); draw(); } else { ok.disabled = false; error.textContent = 'That could not be saved.'; }
   };
@@ -117,14 +119,16 @@ function combineExpenses(list) {
 async function splitExpense(n, root) {
   if (scan && !confirm('You haven’t saved the last receipt yet. Leave it and separate this one instead?')) return;
   const pic = n.photos.length ? await photoGet(n.photos[0]).catch(() => null) : null;
-  dropScan(); openScan(root, pic ? new Blob([pic.full], { type: 'image/jpeg' }) : null, { date: n.expense.date, store: n.title, total: toCents(n.expense.amount), items: listedItems(n.text) }, n);
+  const items = listedItems(n.text), typed = n.expense.fees || {}; // typed fees that aren't listed become items too
+  for (const [k, name] of typeof FEES === 'undefined' ? [] : FEES) if (toCents(typed[k] || '') && !items.some(i => feeKind(i.name) === k)) items.push({ name, cents: toCents(typed[k]), kind: 'tax' });
+  dropScan(); openScan(root, pic ? new Blob([pic.full], { type: 'image/jpeg' }) : null, { date: n.expense.date, store: n.title, total: toCents(n.expense.amount), items }, n);
 }
 function openScan(id, file, found, from) { // from: the saved expense that is being made into separate items
   const root = scanRoot(id), places = scanPlaces(root), inside = new Set(withDescendants(folders, root)), known = new Set(places.map(p => p.id));
   const earlier = new Map(notes.filter(n => live(n) && n.expense && inside.has(n.folder) && known.has(n.folder)).sort((a, b) => a.created - b.created).map(n => [nameKey(n.title), n.folder]));
   // Started inside a type, everything goes there; otherwise each item gets a suggestion.
   const to = id !== root ? found.items.map(() => id) : placeItems(found.items, places, name => earlier.get(nameKey(name)));
-  scan = { folder: id, root, date: found.date || today(), dated: !!found.date, store: found.store, total: found.total, one: false, oneTo: id !== root ? id : to.find(Boolean) || '', keep: !from || from.photos.length > 0, file, url: file && URL.createObjectURL(file), from: from?.id,
+  scan = { folder: id, root, date: found.date || today(), dated: !!found.date, store: found.store, total: found.total, one: !from && id !== root && typeof feesOn === 'function' && feesOn(folders, id), oneTo: id !== root ? id : to.find(Boolean) || '', keep: !from || from.photos.length > 0, file, url: file && URL.createObjectURL(file), from: from?.id,
     items: found.items.map((x, i) => ({ on: true, name: x.name, amount: centsText(x.cents), kind: x.kind, to: to[i] })) };
   go(`#/scan/${id}`);
 }

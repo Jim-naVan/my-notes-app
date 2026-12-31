@@ -102,6 +102,7 @@ function folderOptions(f) {
     button(`Turn ${checksOn(folders, f.id) ? 'off' : 'on'} shopping checks`, async () => { if (await save({ folders: [{ ...f, checks: !checksOn(folders, f.id) }] })) { $('dialog').close(); draw(); } }),
     button(giftsOn(folders, f.id) ? 'Turn off gift list' : 'Make this a gift list', async () => { const on = !giftsOn(folders, f.id); if (await save({ folders: [{ ...f, gifts: on, ...(on ? { expenses: false } : {}) }] })) { $('dialog').close(); draw(); } }),
     button(expensesOn(folders, f.id) ? 'Turn off expense list' : 'Make this an expense list', async () => { if (await save({ folders: [{ ...f, expenses: !expensesOn(folders, f.id) }] })) { $('dialog').close(); draw(); } }),
+    expensesOn(folders, f.id) && button(showsFees(f.id) ? 'Hide the fees column' : 'Show a fees column', async () => { if (await save({ folders: [{ ...f, fees: !showsFees(f.id) }] })) { $('dialog').close(); draw(); } }),
     button('Delete folder', () => deleteFolder(f), 'danger')), closeRow());
 }
 async function deleteFolder(f) {
@@ -124,7 +125,9 @@ function noteRow(n, sub, onclick = () => go(`#/n/${n.id}`)) {
 }
 // A folder's gifts or expenses as a table, newest first. Tapping a row opens that entry.
 const dayText = d => d ? new Date(`${d}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'No date';
+const showsFees = id => typeof feesOn === 'function' && feesOn(folders, id);
 function recordTable(list, expenses, picked, changed) { // with "picked", a set of ids, rows are chosen instead of opened
+  const fees = expenses && showsFees(list[0].folder), feeSum = l => l.reduce((t, n) => t + feesOf(n), 0);
   const row = n => {
     const pic = n.photos.length > 0 && el('img', { alt: plural(n.photos.length, 'picture') }), open = () => { if (!picked) return go(`#/n/${n.id}`); picked.delete(n.id) || picked.add(n.id); mark(); changed(); };
     const box = picked && el('span', { className: 'box', ariaHidden: 'true' }), mark = () => { box.textContent = picked.has(n.id) ? '✓' : ''; name.setAttribute('aria-pressed', picked.has(n.id)); };
@@ -132,14 +135,14 @@ function recordTable(list, expenses, picked, changed) { // with "picked", a set 
     if (picked) mark();
     if (pic) thumbURL(n.photos[0]).then(u => { if (u) pic.src = u; });
     return el('tr', { onclick: open }, el('td', { textContent: dayText(recordOf(n).date) }), el('td', {}, name),
-      el('td', { className: expenses && toCents(n.expense.amount) !== null ? 'amount' : '', textContent: (expenses ? amountText(n) : giftWhat(n)) || '–' }), el('td', {}, el('div', { className: 'giftnote', textContent: n.text.trim() }), pic, n.photos.length > 1 && el('small', { textContent: ` +${n.photos.length - 1}` })));
+      el('td', { className: expenses && toCents(n.expense.amount) !== null ? 'amount' : '', textContent: (expenses ? amountText(n) : giftWhat(n)) || '–' }), fees && el('td', { className: 'amount', textContent: feesOf(n) ? money(feesOf(n)) : '–' }), el('td', {}, el('div', { className: 'giftnote', textContent: n.text.trim() }), pic, n.photos.length > 1 && el('small', { textContent: ` +${n.photos.length - 1}` })));
   };
   // Under the last of two or more items bought on the same date: their total, and a button to make them one receipt.
   const dayTotal = date => {
     const day = list.filter(n => n.expense.date === date); if (day.length < 2) return null;
-    return el('tr', { className: 'daysum' }, el('th', { colSpan: 4, scope: 'row' }, el('div', {}, el('span', { textContent: `${dayText(date)} total (${plural(day.length, 'item')})` }), el('b', { textContent: money(day.reduce((t, n) => t + (toCents(n.expense.amount) || 0), 0)) })), !picked && button('Save as one receipt', () => combineExpenses(day))));
+    return el('tr', { className: 'daysum' }, el('th', { colSpan: fees ? 5 : 4, scope: 'row' }, el('div', {}, el('span', { textContent: `${dayText(date)} total (${plural(day.length, 'item')})` }), el('b', { textContent: money(day.reduce((t, n) => t + (toCents(n.expense.amount) || 0), 0)) })), fees && el('div', { className: 'feesum' }, el('span', { textContent: 'Fees in this total' }), el('b', { textContent: money(feeSum(day)) })), !picked && button('Save as one receipt', () => combineExpenses(day))));
   };
-  return el('table', { className: `gifts${expenses ? ' spending' : ''}${picked ? ' picking' : ''}` }, el('thead', {}, el('tr', {}, ...(expenses ? ['Date', 'Item', 'Amount', 'Notes'] : ['Date', 'Name', 'Cash or gift', 'Notes']).map(t => el('th', { scope: 'col', textContent: t })))), el('tbody', {}, ...list.flatMap((n, i) => [row(n), expenses && n.expense.date && n.expense.date !== list[i + 1]?.expense.date && dayTotal(n.expense.date)]).filter(Boolean)), expenses && el('tfoot', {}, el('tr', {}, el('th', { colSpan: 2, scope: 'row', textContent: `Total (${plural(list.length, 'item')})` }), el('td', { className: 'amount', textContent: money(list.reduce((t, n) => t + (toCents(n.expense.amount) || 0), 0)) }), el('td'))));
+  return el('table', { className: `gifts${expenses ? ' spending' : ''}${fees ? ' fees' : ''}${picked ? ' picking' : ''}` }, el('thead', {}, el('tr', {}, ...(fees ? ['Date', 'Item', 'Amount', 'Total fees', 'Notes'] : expenses ? ['Date', 'Item', 'Amount', 'Notes'] : ['Date', 'Name', 'Cash or gift', 'Notes']).map(t => el('th', { scope: 'col', textContent: t })))), el('tbody', {}, ...list.flatMap((n, i) => [row(n), expenses && n.expense.date && n.expense.date !== list[i + 1]?.expense.date && dayTotal(n.expense.date)]).filter(Boolean)), expenses && el('tfoot', {}, el('tr', {}, el('th', { colSpan: 2, scope: 'row', textContent: `Total (${plural(list.length, 'item')})` }), el('td', { className: 'amount', textContent: money(list.reduce((t, n) => t + (toCents(n.expense.amount) || 0), 0)) }), fees && el('td', { className: 'amount', textContent: money(feeSum(list)) }), el('td'))));
 }
 // Expense totals by week, month or year, newest first, for a folder and the folders inside it.
 const toSummary = id => `#/sum/${id}`, PERIODS = [['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Yearly']], PERIODS_SHOWN = 12;
@@ -392,7 +395,7 @@ function drawNote(id) {
   const note = { ...stored, photos: [...stored.photos] }, state = el('span', { className: 'state', role: 'status', textContent: isEmpty(note) ? '' : `Edited ${when(note.updated)}` });
   const e = editing = { note, state, dirty: false, timer: 0, saving: null, adding: null };
   const title = el('input', { value: note.title, placeholder: stored.gift ? 'Who is it from or for?' : stored.expense ? 'What did you buy or pay for?' : 'Title', maxLength: 200, ariaLabel: stored.gift ? 'Name' : stored.expense ? 'Item or product' : 'Title', autocomplete: 'off', oninput: () => { touched({ title: title.value }); showVeg(); } });
-  const text = el('textarea', { value: note.text, placeholder: stored.gift ? 'Occasion, thank-you sent…' : stored.expense ? 'Store, how you paid…' : 'Write anything…', ariaLabel: recordOf(stored) ? 'Notes' : 'Note', oninput: () => { grow(); touched({ text: text.value }); type.hidden = !checking() || !itemsIn(note).length; } });
+  const text = el('textarea', { value: note.text, placeholder: stored.gift ? 'Occasion, thank-you sent…' : stored.expense ? 'Store, how you paid…' : 'Write anything…', ariaLabel: recordOf(stored) ? 'Notes' : 'Note', oninput: () => { grow(); touched({ text: text.value }); showFees(); type.hidden = !checking() || !itemsIn(note).length; } });
   title.onkeydown = k => { if (k.key === 'Enter' && !k.isComposing) { k.preventDefault(); if (!text.hidden) text.focus(); } };
   const grow = () => { const y = scrollY; text.style.height = 'auto'; text.style.height = `${text.scrollHeight}px`; if (scrollY !== y) scrollTo(0, y); };
   const kind = note.gift ? 'gift' : note.expense ? 'expense' : ''; // what this entry is; plain notes have no kind
@@ -459,15 +462,30 @@ function drawNote(id) {
   }, true) }, el('span', { textContent: 'Move to another folder' }), nowIn);
   const pin = button(note.pinned ? 'Unpin' : 'Pin to top', async () => { note.pinned = !note.pinned; e.dirty = true; await flush(); pin.textContent = note.pinned ? 'Unpin' : 'Pin to top'; });
   const back = () => goUp(/^#\/(buy|sum)/.test(previous) ? previous : toFolder(folderOf(note.folder) ? note.folder : null));
-  const field = (name, props) => { const i = el('input', { ...props, value: note[kind][name], autocomplete: 'off', oninput: () => { touched({ [kind]: { ...note[kind], [name]: i.value } }); wrong(); showSums(); } }); return i; };
+  const field = (name, props) => { const i = el('input', { ...props, value: note[kind][name], autocomplete: 'off', oninput: () => { touched({ [kind]: { ...note[kind], [name]: i.value } }); wrong(); showSums(); showFees(); } }); return i; };
   const hint = el('p', { className: 'error', role: 'alert' }), wrong = () => { hint.textContent = note.expense?.amount.trim() && toCents(note.expense.amount) === null ? 'Enter the amount as a number, like 12.50, so it’s counted in the summary.' : ''; }; wrong();
   const amountBox = note.expense && field('amount', { inputMode: 'decimal', maxLength: 20, placeholder: '0.00' });
+  // The fees in an order. A box shows what the notes list, until something is typed in it.
+  const feeSumText = el('b'), feeHint = el('p', { className: 'error', role: 'alert' }), feeInputs = note.expense && typeof FEES !== 'undefined' ? FEES.map(([key, label]) => {
+    const box = el('input', { inputMode: 'decimal', maxLength: 20, placeholder: '0.00', autocomplete: 'off', oninput: () => { touched({ expense: { ...note.expense, fees: { ...note.expense.fees, [key]: box.value } } }); showFees(); } });
+    return { key, box, node: el('label', {}, label, box) };
+  }) : [];
+  const feeBox = el('div', { className: 'feebox', role: 'group', ariaLabel: 'Fees' }, el('p', { className: 'muted', textContent: 'Fees in this order. The amount above should be everything you paid, with these fees included.' }), el('div', { className: 'feegrid' }, ...feeInputs.map(f => f.node)), el('p', { className: 'scantotal' }, el('span', { textContent: 'Total fees' }), feeSumText), feeHint);
+  function showFees() {
+    if (!feeInputs.length) return;
+    const own = note.expense.fees || {}, now = feeParts(note), all = feesOf(note), cents = toCents(note.expense.amount);
+    for (const { key, box } of feeInputs) { const v = key in own ? own[key] : now[key] ? centsText(now[key]) : ''; if (box.value !== v) box.value = v; }
+    feeBox.hidden = !showsFees(note.folder) && !Object.values(own).some(v => v.trim());
+    feeSumText.textContent = money(all);
+    feeHint.textContent = Object.values(own).some(v => v.trim() && toCents(v) === null) ? 'Enter each fee as a number, like 3.99.' : cents !== null && all > cents && cents >= 0 ? 'The fees are more than the amount. Enter the full total you paid as the amount.' : '';
+  }
+  showFees();
   // An expense's folder is a field of its own, with the types of expense to choose from.
   const root = kind === 'expense' && expensesOn(folders, note.folder) && scanRoot(note.folder);
   const folderPick = root && el('select', { onchange: async () => {
     const { made, place } = placeMaker(root), was = note.folder, to = place(folderPick.value);
     if (made.size && !await save({ folders: [...made.values()] })) { folderPick.value = was === root ? '' : was; return; }
-    note.folder = to; touched({}); await flush(); folderPick.replaceChildren(...placeOptions(root).map(o => el('option', o))); folderPick.value = to === root ? '' : to; if (parts) showParts();
+    note.folder = to; touched({}); await flush(); folderPick.replaceChildren(...placeOptions(root).map(o => el('option', o))); folderPick.value = to === root ? '' : to; showFees(); if (parts) showParts();
   } }, ...placeOptions(root).map(o => el('option', o)));
   if (root) folderPick.value = note.folder === root ? '' : note.folder;
   // The receipt this expense came from: items still listed in its notes, and items saved on their own. Each can be moved or deleted.
@@ -484,7 +502,7 @@ function drawNote(id) {
     const part = { id: newId(), folder: place(to), title: item.name, text: note.title, created: Math.min(note.created, ...receiptMates(note, root).map(m => m.created)) - 1, updated: now, deleted: gone ? now : 0, pinned: false, photos: [...note.photos], expense: { date: note.expense.date, amount: centsText(item.cents) } };
     const next = { ...note, text: rest, updated: now, expense: { ...note.expense, amount: cents === null ? note.expense.amount : centsText(cents - item.cents) } };
     if (!await save({ folders: [...made.values()], notes: [next, part] })) return;
-    Object.assign(note, next); text.value = note.text; amountBox.value = note.expense.amount; wrong(); grow(); state.textContent = 'Saved';
+    Object.assign(note, next); text.value = note.text; amountBox.value = note.expense.amount; wrong(); showFees(); grow(); state.textContent = 'Saved';
   };
   const showParts = () => {
     const part = (name, amount, folder, move, remove) => {
@@ -502,7 +520,7 @@ function drawNote(id) {
   if (parts) showParts();
   const splitting = listing && button('Separate into items', async () => { await flush(); splitExpense({ ...note }, root); }, 'wide');
   const editor = note.expense ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Item/Product', title),
-    el('label', {}, 'Amount ($)', amountBox), hint, folderPick && el('label', {}, 'Folder', folderPick), el('label', {}, 'Notes', text), pics) : note.gift ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Name', title),
+    el('label', {}, 'Amount ($)', amountBox), hint, feeInputs.length > 0 && feeBox, folderPick && el('label', {}, 'Folder', folderPick), el('label', {}, 'Notes', text), pics) : note.gift ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Name', title),
     el('label', {}, 'Cash Amount or Gift Item', field('what', { maxLength: 200, placeholder: '100, or Coffee maker' })), el('label', {}, 'Notes', text), pics) : el('div', { className: 'editor' }, title, text, items, type, pics);
   $('view').replaceChildren(...[el('div', { className: 'top' }, button('‹ Back', back), state), editor, splitting, together, ...inputs, veg,
     el('div', { className: 'row' }, snap, choose), kind && button('Done', back, 'primary wide'), !root && el('div', { className: 'row' }, where, !kind && pin),

@@ -49,6 +49,7 @@ const isSub = row => { if (SUB.test(row) || /小\s?[计計]|^\W*(net sales?|merc
 const isTotal = row => { if (TOTAL.test(row) || /[合总總]\s?[计計]/.test(row)) return true; const [one, , n] = starts(row); return n === 1 && one.length > 3 && apart(one, 'TOTAL') <= 1; };
 const COUPON = /\b[A-Z]?CPN\b|coupon|\bdisc(ount)?\b|\bsavings?\b|\bpromo|\bmarkdown\b|\bcash\b|\brewards?\b|% ?off|\$ ?off/i, NOTE = /\bpkg\b|\bqty\b|trans\s*disc|you saved|regular price|\breg\.? price/i;
 const PAID = /\bvisa\b|master\s?card|\bamex\b|\bdebit\b|\bcredit\b|\bchange\b|\btend(er)?\b|\bpayment\b|\bapproved\b|\bauth\b|gift card|\bebt\b|\bpaid\b|purchase:/i;
+const feeName = s => (typeof feeKind === 'function' ? feeKind : typeof require === 'function' ? require('./logic.js').feeKind : () => '')(s); // delivery, tip…
 const HEAD = /cashier|station|\btrans\b|\breg(ister)?\b[:#]|member|expires|\bstore\b|thank you|customer|\bsale\b\s*:|\(?\d{3}\)?[ -]\d{3}[ -]\d{4}/i;
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -73,12 +74,20 @@ const storeOf = words => { const r = [...words].sort((a, b) => a.box.y - b.box.y
 
 // items: [{ name, cents, kind }], where kind is "item", "coupon" or "tax". total is null when it isn't on the receipt.
 function readReceipt(words, today) {
-  const rows = receiptRows(words), items = [], extras = [], notes = []; let subtotal = null, total = null, waiting = null, nameless = null, done = false, after = false;
+  const rows = receiptRows(words), items = [], extras = [], notes = []; let subtotal = null, total = null, waiting = null, nameless = null, done = false, after = false, late = [];
   const add = (name, cents, kind = 'item') => { if (cents) items.push({ name: name || 'Item', cents, kind }); };
   const settle = () => { if (nameless !== null) add('', nameless); nameless = null; };
   for (const row of rows) {
-    if (done) break;
     let p = priceOf(row);
+    if (done) { // a tip written under the total counts if there's a new total that includes it
+      if (!p) continue;
+      const fee = feeName(p.rest); if (fee && fee !== 'tax' && !/%/.test(row)) { late.push({ name: cleanName(p.rest), cents: p.cents, kind: 'tax' }); continue; }
+      if (late.length && isTotal(row) && p.cents === total + late.reduce((t, i) => t + i.cents, 0)) { items.push(...late); total = p.cents; break; }
+      continue;
+    }
+    if (/^\W*total\s+(fees?|tips?|donations?)\b/i.test(row)) continue; // adds up the lines around it
+    // Delivery, service fee, tip and donation, printed after the subtotal.
+    if (after && p?.cents && feeName(p.rest) && !/%/.test(row) && !(TAX.test(row) && feeName(p.rest) === 'tax')) { add(cleanName(p.rest), p.cents, 'tax'); continue; }
     if (isSub(row)) { if (p) subtotal = p.cents; else if (nameless !== null) { subtotal = nameless; nameless = null; } after = true; continue; } // its amount can sit just above the word
     if (/\btaxable\b/i.test(row) && !latin(row.replace(/non|taxable|amount|amt|total|sales?|items?/gi, '').replace(/\b[A-Z]\b/g, ''))) continue;
     if (isTotal(row) && !TAX.test(row) && !NOT_TOTAL.test(row)) { if (p && (items.length || subtotal !== null)) { total = p.cents; done = true; } continue; }
