@@ -142,7 +142,7 @@ function recordTable(list, expenses, picked, changed) { // with "picked", a set 
     const day = list.filter(n => n.expense.date === date); if (day.length < 2) return null;
     return el('tr', { className: 'daysum' }, el('th', { colSpan: fees ? 5 : 4, scope: 'row' }, el('div', {}, el('span', { textContent: `${dayText(date)} total (${plural(day.length, 'item')})` }), el('b', { textContent: money(day.reduce((t, n) => t + (toCents(n.expense.amount) || 0), 0)) })), fees && el('div', { className: 'feesum' }, el('span', { textContent: 'Fees in this total' }), el('b', { textContent: money(feeSum(day)) })), !picked && button('Save as one receipt', () => combineExpenses(day))));
   };
-  return el('table', { className: `gifts${expenses ? ' spending' : ''}${fees ? ' fees' : ''}${picked ? ' picking' : ''}` }, el('thead', {}, el('tr', {}, ...(fees ? ['Date', 'Item', 'Amount', 'Total fees', 'Notes'] : expenses ? ['Date', 'Item', 'Amount', 'Notes'] : ['Date', 'Name', 'Cash or gift', 'Notes']).map(t => el('th', { scope: 'col', textContent: t })))), el('tbody', {}, ...list.flatMap((n, i) => [row(n), expenses && n.expense.date && n.expense.date !== list[i + 1]?.expense.date && dayTotal(n.expense.date)]).filter(Boolean)), expenses && el('tfoot', {}, el('tr', {}, el('th', { colSpan: 2, scope: 'row', textContent: `Total (${plural(list.length, 'item')})` }), el('td', { className: 'amount', textContent: money(list.reduce((t, n) => t + (toCents(n.expense.amount) || 0), 0)) }), fees && el('td', { className: 'amount', textContent: money(feeSum(list)) }), el('td'))));
+  return el('table', { className: `gifts${expenses ? ' spending' : ''}${fees ? ' fees' : ''}${picked ? ' picking' : ''}` }, el('thead', {}, el('tr', {}, ...(fees ? ['Date', 'Item', 'Order Total', 'Total fees', 'Notes'] : expenses ? ['Date', 'Item', 'Amount', 'Notes'] : ['Date', 'Name', 'Cash or gift', 'Notes']).map(t => el('th', { scope: 'col', textContent: t })))), el('tbody', {}, ...list.flatMap((n, i) => [row(n), expenses && n.expense.date && n.expense.date !== list[i + 1]?.expense.date && dayTotal(n.expense.date)]).filter(Boolean)), expenses && el('tfoot', {}, el('tr', {}, el('th', { colSpan: 2, scope: 'row', textContent: `Total (${plural(list.length, 'item')})` }), el('td', { className: 'amount', textContent: money(list.reduce((t, n) => t + (toCents(n.expense.amount) || 0), 0)) }), fees && el('td', { className: 'amount', textContent: money(feeSum(list)) }), el('td'))));
 }
 // Expense totals by week, month or year, newest first, for a folder and the folders inside it.
 const toSummary = id => `#/sum/${id}`, PERIODS = [['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Yearly']], PERIODS_SHOWN = 12;
@@ -466,18 +466,18 @@ function drawNote(id) {
   const hint = el('p', { className: 'error', role: 'alert' }), wrong = () => { hint.textContent = note.expense?.amount.trim() && toCents(note.expense.amount) === null ? 'Enter the amount as a number, like 12.50, so it’s counted in the summary.' : ''; }; wrong();
   const amountBox = note.expense && field('amount', { inputMode: 'decimal', maxLength: 20, placeholder: '0.00' });
   // The fees in an order. A box shows what the notes list, until something is typed in it.
-  const feeSumText = el('b'), feeHint = el('p', { className: 'error', role: 'alert' }), feeInputs = note.expense && typeof FEES !== 'undefined' ? FEES.map(([key, label]) => {
+  const amountName = document.createTextNode('Amount ($)'), feeSumText = el('b'), feeHint = el('p', { className: 'error', role: 'alert' }), feeInputs = note.expense && typeof FEES !== 'undefined' ? FEES.map(([key, label]) => {
     const box = el('input', { inputMode: 'decimal', maxLength: 20, placeholder: '0.00', autocomplete: 'off', oninput: () => { touched({ expense: { ...note.expense, fees: { ...note.expense.fees, [key]: box.value } } }); showFees(); } });
     return { key, box, node: el('label', {}, label, box) };
   }) : [];
-  const feeBox = el('div', { className: 'feebox', role: 'group', ariaLabel: 'Fees' }, el('p', { className: 'muted', textContent: 'Fees in this order. The amount above should be everything you paid, with fees and taxes included.' }), el('div', { className: 'feegrid' }, ...feeInputs.filter(f => f.key !== 'tax').map(f => f.node)), el('p', { className: 'scantotal' }, el('span', { textContent: 'Total fees' }), feeSumText), el('div', { className: 'feegrid' }, ...feeInputs.filter(f => f.key === 'tax').map(f => f.node), el('p', { className: 'muted', textContent: 'Not counted in total fees' })), feeHint);
+  const feeBox = el('div', { className: 'feebox', role: 'group', ariaLabel: 'Fees' }, el('p', { className: 'muted', textContent: 'Fees in this order. The total above should be everything you paid, with fees and taxes included.' }), el('div', { className: 'feegrid' }, ...feeInputs.filter(f => f.key !== 'tax').map(f => f.node)), el('p', { className: 'scantotal' }, el('span', { textContent: 'Total fees' }), feeSumText), el('div', { className: 'feegrid' }, ...feeInputs.filter(f => f.key === 'tax').map(f => f.node), el('p', { className: 'muted', textContent: 'Not counted in total fees' })), feeHint);
   function showFees() {
     if (!feeInputs.length) return;
     const own = note.expense.fees || {}, now = feeParts(note), all = feesOf(note), cents = toCents(note.expense.amount);
     for (const { key, box } of feeInputs) { const v = key in own ? own[key] : now[key] ? centsText(now[key]) : ''; if (box.value !== v) box.value = v; }
     feeBox.hidden = !showsFees(note.folder) && !Object.values(own).some(v => v.trim());
-    feeSumText.textContent = money(all);
-    feeHint.textContent = Object.values(own).some(v => v.trim() && toCents(v) === null) ? 'Enter each fee as a number, like 3.99.' : cents !== null && all > cents && cents >= 0 ? 'The fees are more than the amount. Enter the full total you paid as the amount.' : '';
+    amountName.data = showsFees(note.folder) ? 'Order Total ($)' : 'Amount ($)'; feeSumText.textContent = money(all);
+    feeHint.textContent = Object.values(own).some(v => v.trim() && toCents(v) === null) ? 'Enter each fee as a number, like 3.99.' : cents !== null && all > cents && cents >= 0 ? 'The fees are more than the total. Enter everything you paid as the total.' : '';
   }
   showFees();
   // An expense's folder is a field of its own, with the types of expense to choose from.
@@ -520,7 +520,7 @@ function drawNote(id) {
   if (parts) showParts();
   const splitting = listing && button('Separate into items', async () => { await flush(); splitExpense({ ...note }, root); }, 'wide');
   const editor = note.expense ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Item/Product', title),
-    el('label', {}, 'Amount ($)', amountBox), hint, feeInputs.length > 0 && feeBox, folderPick && el('label', {}, 'Folder', folderPick), el('label', {}, 'Notes', text), pics) : note.gift ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Name', title),
+    el('label', {}, amountName, amountBox), hint, feeInputs.length > 0 && feeBox, folderPick && el('label', {}, 'Folder', folderPick), el('label', {}, 'Notes', text), pics) : note.gift ? el('div', { className: 'editor giftform' }, el('label', {}, 'Date', field('date', { type: 'date' })), el('label', {}, 'Name', title),
     el('label', {}, 'Cash Amount or Gift Item', field('what', { maxLength: 200, placeholder: '100, or Coffee maker' })), el('label', {}, 'Notes', text), pics) : el('div', { className: 'editor' }, title, text, items, type, pics);
   $('view').replaceChildren(...[el('div', { className: 'top' }, button('‹ Back', back), state), editor, splitting, together, ...inputs, veg,
     el('div', { className: 'row' }, snap, choose), kind && button('Done', back, 'primary wide'), !root && el('div', { className: 'row' }, where, !kind && pin),
