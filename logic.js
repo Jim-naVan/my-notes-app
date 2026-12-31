@@ -86,7 +86,7 @@ function feeParts(n) { // cents of each kind of fee
   for (const [k] of FEES) if (k in own) out[k] = toCents(own[k]) || 0;
   return out;
 }
-const feesOf = n => Object.values(feeParts(n)).reduce((t, c) => t + c, 0);
+const feesOf = n => Object.entries(feeParts(n)).reduce((t, [k, c]) => k === 'tax' ? t : t + c, 0); // taxes are kept, but aren't a fee
 const amountText = n => { const c = toCents(n.expense.amount); return c === null ? n.expense.amount.trim() : money(c); };
 const isoDay = d => [String(d.getFullYear()).padStart(4, '0'), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 function periodOf(day, by) { // the first day of the week (Sunday), month or year

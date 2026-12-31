@@ -470,7 +470,7 @@ function drawNote(id) {
     const box = el('input', { inputMode: 'decimal', maxLength: 20, placeholder: '0.00', autocomplete: 'off', oninput: () => { touched({ expense: { ...note.expense, fees: { ...note.expense.fees, [key]: box.value } } }); showFees(); } });
     return { key, box, node: el('label', {}, label, box) };
   }) : [];
-  const feeBox = el('div', { className: 'feebox', role: 'group', ariaLabel: 'Fees' }, el('p', { className: 'muted', textContent: 'Fees in this order. The amount above should be everything you paid, with these fees included.' }), el('div', { className: 'feegrid' }, ...feeInputs.map(f => f.node)), el('p', { className: 'scantotal' }, el('span', { textContent: 'Total fees' }), feeSumText), feeHint);
+  const feeBox = el('div', { className: 'feebox', role: 'group', ariaLabel: 'Fees' }, el('p', { className: 'muted', textContent: 'Fees in this order. The amount above should be everything you paid, with fees and taxes included.' }), el('div', { className: 'feegrid' }, ...feeInputs.filter(f => f.key !== 'tax').map(f => f.node)), el('p', { className: 'scantotal' }, el('span', { textContent: 'Total fees' }), feeSumText), el('div', { className: 'feegrid' }, ...feeInputs.filter(f => f.key === 'tax').map(f => f.node), el('p', { className: 'muted', textContent: 'Not counted in total fees' })), feeHint);
   function showFees() {
     if (!feeInputs.length) return;
     const own = note.expense.fees || {}, now = feeParts(note), all = feesOf(note), cents = toCents(note.expense.amount);
