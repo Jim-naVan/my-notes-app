@@ -80,13 +80,13 @@ function feeParts(n) { // cents of each kind of fee
   const out = Object.fromEntries(FEES.map(([k]) => [k, 0])), own = n.expense.fees || {}; let listed = false;
   for (const l of lines(n)) {
     const m = /^(.*\S)\s+(-?\$?-?[\d,]*\.\d\d)$/.exec(l), cents = m && toCents(m[2]); if (cents == null) continue;
-    listed = true; const k = feeKind(m[1]); if (k && (cents > 0 || k === 'tax')) out[k] += cents; // "Delivery discount -3.99" isn't a fee
+    listed = true; const k = feeKind(m[1]); if (k) out[k] += cents;
   }
   const k = !listed && feeKind(n.title); if (k) out[k] = toCents(n.expense.amount) || 0;
   for (const [k] of FEES) if (k in own) out[k] = toCents(own[k]) || 0;
   return out;
 }
-const feesOf = n => Object.entries(feeParts(n)).reduce((t, [k, c]) => k === 'tax' || c < 0 ? t : t + c, 0); // taxes are kept, but aren't a fee
+const feesOf = n => Object.entries(feeParts(n)).reduce((t, [k, c]) => k === 'tax' ? t : t + c, 0); // taxes are kept, but aren't a fee
 const amountText = n => { const c = toCents(n.expense.amount); return c === null ? n.expense.amount.trim() : money(c); };
 const isoDay = d => [String(d.getFullYear()).padStart(4, '0'), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 function periodOf(day, by) { // the first day of the week (Sunday), month or year
